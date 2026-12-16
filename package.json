@@ -1,0 +1,64 @@
+{
+  "name": "dsh-global-terminal",
+  "version": "0.1.0",
+  "description": "DeepSeek Harness Web 跨项目、跨会话的底部多标签终端",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": "./dist/host.js",
+    "./client": "./dist/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/",
+    "manual/",
+    "cordis.patch.yml"
+  ],
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "terminal",
+    "wsl"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "platforms": [
+        "wsl"
+      ]
+    },
+    "client": {
+      "platform": "web",
+      "external": [
+        "react",
+        "react/jsx-runtime",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "npm run build",
+    "package:plugin": "node scripts/package.mjs",
+    "test": "node --test test/*.test.js",
+    "test:web": "node test/web.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.20.0",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
+    "jsonc-parser": "3.3.1",
+    "ws": "8.23.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-api-terminal-controller": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-client-ui-sidebar-terminal": "0.3.0-rc.2",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "esbuild": "0.27.0",
+    "playwright-core": "1.64.1"
+  }
+}
