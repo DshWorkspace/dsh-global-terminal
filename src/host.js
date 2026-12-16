@@ -3,6 +3,7 @@ import z from '@deepseek-ai/schemastery'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createWindowsTerminalSettingsReader } from 'dsh-terminal-sync/windows-terminal'
 import { launch } from './launch.js'
+import { projectKind } from './directories.js'
 import { profilesOf } from './profiles.js'
 import { limits, route } from './protocol.js'
 
@@ -46,7 +47,8 @@ function attach(socket, terminal, token) {
 /** 终端归 DSH 宿主管理。断开连接仅释放显示和输入权，关闭标签或卸载插件才回收进程。 */
 export function apply(ctx, config) {
   const server = new WebSocketServer({ noServer: true, maxPayload: limits.maxBufferedBytes })
-  const terminals = new Map()
+  let terminals = new Map()
+  let opening = 0
   const lifetime = new AbortController()
   const pending = new Set()
   const read = createWindowsTerminalSettingsReader()
@@ -58,8 +60,9 @@ export function apply(ctx, config) {
   }
   const roster = () => ({
     type: 'roster',
-    tabs: [...terminals.values()].map(({ kind, terminal: { info } }) => ({
-      kind, id: info.id, title: info.title, state: info.state, exitCode: info.exitCode, cwd: info.cwd,
+    tabs: [...terminals.values()].map(({ kind, command, customTitle, terminal: { info } }) => ({
+      kind, id: info.id, state: info.state, exitCode: info.exitCode, cwd: info.cwd,
+      title: customTitle || (info.state === 'running' && command) || info.title,
     })),
   })
   const changed = () => broadcast(roster())
@@ -85,12 +88,20 @@ export function apply(ctx, config) {
   }
   const update = () => refreshing ??= refresh().finally(() => { refreshing = undefined })
 
-  async function create(socket, message) {
-    const { kind, project } = message
+  async function create(socket, kind, project) {
     if (!configuration || !Object.hasOwn(configuration.profiles, kind)) throw new Error('终端配置尚未就绪')
     const terminal = await launch(ctx.subprocess, kind, configuration.profiles[kind], project, lifetime.signal)
     if (lifetime.signal.aborted) return terminal.dispose()
-    terminals.set(terminal.info.id, { kind, terminal })
+    const entry = { kind, terminal }
+    terminals.set(terminal.info.id, entry)
+    // 复用打包进来的 BrowserTerminal 的常驻 xterm。未挂载的标签也会收到命令开始和结束事件。
+    terminal.screen.onTitleChange(title => {
+      if (!title.startsWith('dgt:')) return
+      const command = title.slice(4).trim()
+      if (command === entry.command) return
+      entry.command = command
+      if (!entry.customTitle) changed()
+    })
     terminal.setStateListener(changed)
     changed()
     send(socket, { type: 'created', id: terminal.info.id })
@@ -111,8 +122,31 @@ export function apply(ctx, config) {
     const handle = async raw => {
       const message = JSON.parse(raw.toString())
       switch (message.type) {
-        case 'new':
-          return create(socket, message)
+        case 'new': {
+          // 多窗口同时展开空面板时共用首次启动，显式新建不合并。
+          if (message.kind === 'auto' && (terminals.size || opening)) return
+          const kind = message.kind === 'auto' ? projectKind(message.project) : message.kind
+          opening++
+          try { await create(socket, kind, message.project) } finally { opening-- }
+          return
+        }
+        case 'rename': {
+          const entry = terminals.get(message.id)
+          if (!entry) return
+          entry.customTitle = message.title.trim().slice(0, 120)
+          changed()
+          return
+        }
+        case 'move': {
+          const order = [...terminals]
+          const from = order.findIndex(([id]) => id === message.id)
+          const to = order.findIndex(([id]) => id === message.target)
+          if (from < 0 || to < 0 || from === to) return
+          order.splice(to, 0, ...order.splice(from, 1))
+          terminals = new Map(order)
+          changed()
+          return
+        }
         case 'close': {
           const entry = terminals.get(message.id)
           if (!entry) return

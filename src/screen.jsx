@@ -19,7 +19,6 @@ export function Screen({ connection, tab, appearance, theme }) {
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(node)
-    term.textarea.setAttribute('aria-label', tab.title)
     const palette = new TerminalTheme(term)
     const ime = observeImeCommits(term, node)
     const cursor = observeTerminalCursor(term, node, () => palette.cursor)
@@ -60,7 +59,7 @@ export function Screen({ connection, tab, appearance, theme }) {
       if (!frame.writable) term.resize(frame.info.cols, frame.info.rows)
       else {
         measure()
-        if (frame.type === 'snapshot') term.focus()
+        if (frame.type === 'snapshot' && !document.activeElement?.matches('.dgt-title')) term.focus()
       }
     })
     return () => {
@@ -69,6 +68,10 @@ export function Screen({ connection, tab, appearance, theme }) {
       for (const item of [input, cursor, ime, palette, term]) item.dispose()
     }
   }, [connection, tab.id])
+
+  useLayoutEffect(() => {
+    live.current.term.textarea.setAttribute('aria-label', tab.title)
+  }, [tab.title, tab.id])
 
   useLayoutEffect(() => {
     const { term, palette, measure } = live.current

@@ -1,6 +1,6 @@
 import { keyName } from './profiles.js'
 
-export const defaultKeys = { pwsh: 'alt+1', wsl: 'alt+2' }
+export const defaultKeys = { toggle: 'alt+`', pwsh: 'alt+1', wsl: 'alt+2' }
 const arrows = { left: 'prevTab', up: 'prevTab', right: 'nextTab', down: 'nextTab' }
 const names = { tab: 'Tab', enter: 'Enter', space: 'Space', '`': 'Backquote', backquote: 'Backquote', comma: 'Comma', period: 'Period' }
 const reserved = new Set(['ctrl+t', 'ctrl+shift+t', 'ctrl+n', 'ctrl+shift+n', 'ctrl+w', 'ctrl+shift+w', 'ctrl+tab', 'ctrl+shift+tab', 'ctrl+l', 'alt+f4'].map(keyName))

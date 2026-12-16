@@ -34,6 +34,7 @@
       "platform": "web",
       "external": [
         "react",
+        "react-dom",
         "react/jsx-runtime",
         "@deepseek-ai/dsh-client-ui-primitives"
       ]

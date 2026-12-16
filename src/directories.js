@@ -5,6 +5,13 @@ import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
+
+/** DSH 在 WSL 下也会把 Windows 项目表示为挂载路径。WSL 自身的 UNC 共享仍用本地 shell。 */
+export function projectKind(project) {
+  if (!project || /^[/\\]{2}wsl(?:\$|\.localhost)[/\\]/iu.test(project)) return 'wsl'
+  return /^(?:[a-z]:[/\\]|[/\\]{2}|\/mnt\/[a-z](?:\/|$))/iu.test(project) ? 'pwsh' : 'wsl'
+}
+
 async function directory(path) {
   if (typeof path !== 'string' || !isAbsolute(path)) return
   try {
@@ -33,7 +40,7 @@ async function asLocal(path) {
 
 /** WSL 互操作从 PTY 的 cwd 自动得到 Windows 盘符路径或 UNC 路径，避免拼接 shell 命令。 */
 export async function startDirectory(project, configured, kind) {
-  const preferred = await directory(project)
+  const preferred = await directory(await asLocal(project).catch(() => undefined))
   if (preferred) return preferred
   const fallback = await directory(await asLocal(configured).catch(() => undefined))
   if (fallback) return fallback

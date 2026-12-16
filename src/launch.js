@@ -1,8 +1,36 @@
 import { resolveShell } from '@deepseek-ai/dsh-api-terminal-controller/src/shells.ts'
 import { BrowserTerminal } from '@deepseek-ai/dsh-api-terminal-controller/src/terminal.ts'
 import { randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { limits } from './protocol.js'
 import { startDirectory } from './directories.js'
+
+const scripts = fileURLToPath(new URL('./shell/', import.meta.url))
+
+/** 仅为本次启动加载命令标题钩子，不改用户的 profile，也不读取终端键盘输入。 */
+async function commandHooks(shell) {
+  const env = {}
+  const argv = [shell.path, ...shell.args]
+  switch (basename(shell.path).toLowerCase()) {
+    case 'pwsh.exe':
+    case 'pwsh':
+      argv.push('-NoExit', '-Command', await readFile(join(scripts, 'pwsh.ps1'), 'utf8'))
+      break
+    case 'zsh':
+      env.DGT_ZDOTDIR = process.env.ZDOTDIR ?? ''
+      env.ZDOTDIR = scripts
+      break
+    case 'bash':
+      argv.splice(1, 0, '--rcfile', join(scripts, 'bashrc'))
+      break
+    case 'fish':
+      argv.push('-C', await readFile(join(scripts, 'fish.fish'), 'utf8'))
+      break
+  }
+  return { argv, env }
+}
 
 /** 只接受已知的终端类型，浏览器无法指定程序和启动参数。 */
 export async function launch(subprocess, kind, profile, project, signal) {
@@ -22,8 +50,8 @@ export async function launch(subprocess, kind, profile, project, signal) {
     origin: 'user', control: 'user', state: 'running', exitCode: null,
   }
   const handle = await subprocess.spawnTerminal({
-    argv: [shell.path, ...shell.args], cwd, cols: info.cols, rows: info.rows,
-    terminalType: 'xterm-256color', env: {}, graceMs: 1500, signal,
+    ...await commandHooks(shell), cwd, cols: info.cols, rows: info.rows,
+    terminalType: 'xterm-256color', graceMs: 1500, signal,
   })
   try {
     signal.throwIfAborted()

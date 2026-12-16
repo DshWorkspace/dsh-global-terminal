@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
 import pkg from '../package.json' with { type: 'json' }
@@ -7,6 +7,7 @@ import pkg from '../package.json' with { type: 'json' }
 const sync = resolve(process.env.DSH_TERMINAL_SYNC ?? '../dsh-auto-terminal')
 const sidebar = 'node_modules/@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client'
 await mkdir('dist', { recursive: true })
+await cp('src/shell', 'dist/shell', { recursive: true })
 await mkdir('.runtime', { recursive: true })
 
 // 使用已维护的 ANSI/OSC 补丁。只在构建目录内处理主题文件，不修改依赖或宿主侧栏。

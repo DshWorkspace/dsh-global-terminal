@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { resolve } from 'node:path'
 import { homedir } from 'node:os'
-import { startDirectory } from '../src/directories.js'
+import { projectKind, startDirectory } from '../src/directories.js'
 import { profilesOf } from '../src/profiles.js'
 import { defaultKeys, matchKey, resolveKeys } from '../src/keys.js'
 
@@ -69,4 +69,27 @@ test('启动目录遵循项目、profile、用户目录的优先级，普通文�
   assert.equal(await startDirectory(resolve('package.json'), fallback, 'pwsh'), fallback)
   assert.equal(await startDirectory(undefined, fallback, 'wsl'), fallback)
   assert.equal(await startDirectory(undefined, undefined, 'wsl'), homedir())
+})
+
+test('自动新建区分 Windows 盘、挂载目录、WSL 共享和本地目录', () => {
+  for (const path of ['C:\\Projects', 'D:/', '/mnt/c', '/mnt/d/项目', '\\\\files\\share']) {
+    assert.equal(projectKind(path), 'pwsh', path)
+  }
+  for (const path of [undefined, '/mnt/cache', '/home/user', '\\\\wsl$\\Arch\\home', '\\\\wsl.localhost\\Arch\\home']) {
+    assert.equal(projectKind(path), 'wsl', path)
+  }
+})
+
+test('开关键可从页面或终端触发，允许重新绑定或禁用，遇到 DSH 冲突时让行', () => {
+  const toggle = { altKey: true, code: 'Backquote' }
+  const keys = resolveKeys({}, defaultKeys, free)
+  assert.equal(matchKey(toggle, keys, false, false), 'toggle')
+  assert.equal(matchKey(toggle, keys, true, true), 'toggle')
+  for (const value of ['alt+q', '']) {
+    const changed = resolveKeys({}, { ...defaultKeys, toggle: value }, free)
+    assert.equal(matchKey(toggle, changed, true, true), undefined)
+    assert.equal(matchKey({ altKey: true, code: 'KeyQ' }, changed, false, false), value ? 'toggle' : undefined)
+  }
+  const occupied = resolveKeys({}, defaultKeys, () => ({ conflicts: ['occupied'] }))
+  assert.equal(matchKey(toggle, occupied, false, false), undefined)
 })

@@ -1,0 +1,98 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+
+/** 自定义名称或命令覆盖了 profile 名称时，仍能从图形区分两种 shell。 */
+function ShellIcon({ kind }) {
+  return <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" data-kind={kind}>
+    {kind === 'pwsh' ? <>
+      <path fill="#2374ce" d="M4 2h14q2 0 1.5 2L16 16q-.4 1.5-2 1.5H1.8q-1.7 0-1.3-1.6L3 3.2Q3.2 2 4 2Z" />
+      <path fill="none" stroke="white" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" d="m8 5.7 3.2 3.7-5.4 3.8m4.5.2h3.4" />
+    </> : <>
+      <path fill="#242932" stroke="#a1a6af" strokeWidth=".7" d="M10 1c-4 0-4.3 3.6-4.4 6.1C5.4 10.3 1.7 12 2 16c1.5 3 14.5 3 16 0 .3-4-3.4-5.7-3.6-8.9C14.3 4.6 14 1 10 1Z" />
+      <g fill="white">
+        <ellipse cx="10" cy="12.5" rx="4.8" ry="5.2" />
+        <ellipse cx="8.4" cy="5.9" rx="1.1" ry="1.5" /><ellipse cx="11.6" cy="5.9" rx="1.1" ry="1.5" />
+      </g>
+      <path fill="#efa619" d="M6.9 7.7 10 6.3l3.1 1.4L10 9.5ZM1 18l3-4 5.4 4.4Zm18 0-3-4-5.4 4.4Z" />
+    </>}
+  </svg>
+}
+
+function TitleEditor({ title, finish }) {
+  const cancelled = useRef(false)
+  return <input className="dgt-title" aria-label="重命名终端" autoFocus defaultValue={title} maxLength={120}
+    placeholder="清空恢复自动标题" onFocus={event => event.target.select()}
+    onBlur={event => {
+      const next = event.target.value.trim()
+      finish(cancelled.current || next === title ? undefined : next)
+    }}
+    onKeyDown={event => {
+      event.stopPropagation()
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return
+      if (event.key === 'Escape') cancelled.current = true
+      if (cancelled.current || event.key === 'Enter') {
+        event.preventDefault()
+        event.currentTarget.blur()
+      }
+    }} />
+}
+
+/** 横排标签参与工具栏换行，竖排标签在独立列表中按宿主顺序拖放。 */
+export function Tabs({ tabs, selected, vertical, select, send }) {
+  const list = useRef()
+  const dragging = useRef()
+  const [drop, setDrop] = useState()
+  const [editing, setEditing] = useState()
+  useLayoutEffect(() => {
+    list.current.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [selected.id, vertical])
+
+  function endDrag() {
+    dragging.current = undefined
+    setDrop(undefined)
+  }
+  return <div ref={list} className="dgt-tabs" role="tablist" aria-label="终端标签"
+    aria-orientation={vertical ? 'vertical' : 'horizontal'}>
+    {tabs.map((tab, index) => {
+      const { id, title } = tab
+      const close = () => send({ type: 'close', id })
+      return <div key={id} className="dgt-item" data-current={tab === selected} data-drop={drop === id || undefined}
+        onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
+        onAuxClick={event => {
+          if (event.button !== 1) return
+          event.preventDefault()
+          event.stopPropagation()
+          close()
+        }}
+        draggable={vertical && editing !== id}
+        onDragStart={event => {
+          dragging.current = id
+          event.dataTransfer.effectAllowed = 'move'
+          event.dataTransfer.setData('application/x-dsh-terminal', id)
+        }}
+        onDragOver={event => {
+          if (!dragging.current) return
+          event.preventDefault()
+          setDrop(id !== dragging.current ? id : undefined)
+        }}
+        onDrop={event => {
+          if (!dragging.current) return
+          event.preventDefault()
+          if (id !== dragging.current) send({ type: 'move', id: dragging.current, target: id })
+          endDrag()
+        }}
+        onDragEnd={endDrag}>
+        {editing === id ? <TitleEditor title={title} finish={next => {
+          if (next !== undefined) send({ type: 'rename', id, title: next })
+          setEditing(undefined)
+        }} /> : <button role="tab" aria-selected={tab === selected} title={title + '\n' + tab.cwd + '\n双击重命名 · 中键关闭'}
+          onClick={() => select(id)} onDoubleClick={() => setEditing(id)}>
+          <ShellIcon kind={tab.kind} />
+          <span>{index + 1} · {title}</span>{tab.state !== 'running' && ' (已退出)'}
+        </button>}
+        <button aria-label={'关闭终端 ' + (index + 1)} onClick={close}>
+          <IconCloseOutlineRegular size={13} /></button>
+      </div>
+    })}
+  </div>
+}
