@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { projectTab } from '../src/directories.js'
+import { directoryName, projectTab } from '../src/directories.js'
 
 function tab(id, cwd, activity = 'idle') {
   return { id, cwd, activity, state: 'running' }
 }
+
+test('终端目录名保留大小写，兼容 WSL、Windows、UNC 和根路径', () => {
+  assert.equal(directoryName('/mnt/c/Work/My App/'), 'My App')
+  assert.equal(directoryName('/home/user/a\\b'), 'a\\b')
+  assert.equal(directoryName('C:\\Work\\项目\\'), '项目')
+  assert.equal(directoryName('\\\\wsl.localhost\\Arch\\home\\MyApp'), 'MyApp')
+  assert.equal(directoryName('/'), '/')
+  assert.equal(directoryName('D:\\'), 'D:\\')
+})
 
 test('优先空闲，同级保留当前标签，其余按标签顺序', () => {
   const unknown = tab(1, '/app', 'unknown')

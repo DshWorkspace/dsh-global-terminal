@@ -69,7 +69,7 @@ export function Tabs({ tabs, selected, vertical, select, send }) {
           event.stopPropagation()
           close()
         }}
-        draggable={vertical && editing !== id}
+        draggable={vertical && editing?.id !== id}
         onDragStart={event => {
           dragging.current = id
           event.dataTransfer.effectAllowed = 'move'
@@ -87,11 +87,11 @@ export function Tabs({ tabs, selected, vertical, select, send }) {
           endDrag()
         }}
         onDragEnd={endDrag}>
-        {editing === id ? <TitleEditor title={title} finish={next => {
+        {editing?.id === id ? <TitleEditor title={editing.title} finish={next => {
           if (next !== undefined) send({ type: 'rename', id, title: next })
           setEditing(undefined)
         }} /> : <button role="tab" aria-selected={tab === selected} title={hint} aria-description={shell}
-          onClick={() => select(id)} onDoubleClick={() => setEditing(id)}>
+          onClick={() => select(id)} onDoubleClick={() => setEditing({ id, title: tab.renameTitle })}>
           <span>{title}</span>{tab.state !== 'running' && ' (已退出)'}
         </button>}
         <button className="dgt-close" data-kind={kind} aria-label={'关闭终端 ' + (index + 1)} onClick={close}>

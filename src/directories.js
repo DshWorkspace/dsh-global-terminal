@@ -1,12 +1,18 @@
 import { execFile } from 'node:child_process'
 import { access, constants, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join, normalize } from 'node:path'
+import { isAbsolute, join, normalize, posix, win32 } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
 
 const wslShare = /^[/\\]{2}wsl(?:\$|\.localhost)[/\\]([^/\\]+)/iu
+
+/** 保留目录原有大小写和 Linux 文件名中的反斜杠。根目录没有末级名称时显示根路径。 */
+export function directoryName(cwd) {
+  const path = cwd.startsWith('/') ? posix : win32
+  return path.basename(cwd) || cwd
+}
 
 /** DSH 在 WSL 下也会把 Windows 项目表示为挂载路径。WSL 自身的 UNC 共享仍用本地 shell。 */
 export function projectKind(project) {

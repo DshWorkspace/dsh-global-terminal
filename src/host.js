@@ -3,7 +3,7 @@ import z from '@deepseek-ai/schemastery'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createWindowsTerminalSettingsReader } from 'dsh-terminal-sync/windows-terminal'
 import { launch } from './launch.js'
-import { projectKind, projectPath, projectTab, wslDistribution } from './directories.js'
+import { directoryName, projectKind, projectPath, projectTab, wslDistribution } from './directories.js'
 import { profilesOf } from './profiles.js'
 import { limits, route } from './protocol.js'
 
@@ -61,10 +61,14 @@ export function apply(ctx, config) {
   }
   const roster = () => ({
     type: 'roster',
-    tabs: [...terminals.values()].map(({ kind, cwd, activity, command, customTitle, terminal: { info } }) => ({
-      kind, id: info.id, state: info.state, exitCode: info.exitCode, cwd, activity,
-      title: customTitle || (info.state === 'running' && command) || info.title,
-    })),
+    tabs: [...terminals.values()].map(({ kind, cwd, activity, command, customTitle, terminal: { info } }) => {
+      const directory = directoryName(cwd || info.cwd)
+      return {
+        kind, id: info.id, state: info.state, exitCode: info.exitCode, cwd, activity,
+        title: customTitle || (info.state === 'running' && command) || directory,
+        renameTitle: customTitle || directory,
+      }
+    }),
   })
   const changed = () => broadcast(roster())
   const preferences = () => {
