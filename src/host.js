@@ -88,6 +88,12 @@ export function apply(ctx, config) {
   }
   const update = () => refreshing ??= refresh().finally(() => { refreshing = undefined })
 
+  // 手动关闭也会触发退出通知。BrowserTerminal 合并并发的关闭请求，清理成功后只广播一次移除。
+  async function close(terminal) {
+    await terminal.close()
+    if (terminals.delete(terminal.info.id)) changed()
+  }
+
   async function create(socket, kind, project) {
     if (!configuration || !Object.hasOwn(configuration.profiles, kind)) throw new Error('终端配置尚未就绪')
     const terminal = await launch(ctx.subprocess, kind, configuration.profiles[kind], project, lifetime.signal)
@@ -102,7 +108,14 @@ export function apply(ctx, config) {
       entry.command = command
       if (!entry.customTitle) changed()
     })
-    terminal.setStateListener(changed)
+    terminal.setStateListener(() => {
+      if (terminal.info.state !== 'exited') return changed()
+      // 退出通知在最后一帧输出处理完后发出。清理失败时保留标签，允许再次关闭。
+      void close(terminal).catch(error => {
+        ctx.logger.warn('终端退出后清理失败：%s', error.message)
+        changed()
+      })
+    })
     changed()
     send(socket, { type: 'created', id: terminal.info.id })
   }
@@ -149,10 +162,7 @@ export function apply(ctx, config) {
         }
         case 'close': {
           const entry = terminals.get(message.id)
-          if (!entry) return
-          await entry.terminal.close()
-          terminals.delete(message.id)
-          changed()
+          if (entry) await close(entry.terminal)
           return
         }
         case 'attach': {
