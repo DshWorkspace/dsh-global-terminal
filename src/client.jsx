@@ -87,9 +87,9 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
           setTabs(message.tabs)
           // 关闭选中项后固定回退标签的 ID，后续拖动排序不会改变当前终端。
           setLayout(previous => {
+            if (!message.tabs.length) return { ...previous, id: undefined, open: false }
             if (message.tabs.some(tab => tab.id === previous.id)) return previous
-            const id = message.tabs[0]?.id
-            return id === previous.id ? previous : { ...previous, id }
+            return { ...previous, id: message.tabs[0].id }
           })
           break
         case 'created': setCreating(false); change({ id: message.id }); break
@@ -101,17 +101,17 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
     return () => socket.dispose()
   }, [])
 
-  function create(kind) {
+  function openTerminal(kind) {
     setEditing(false)
     setError('')
-    // 显式新建期间先解除旧屏幕的输入权，避免按键落入上一个进程。自动打开可能复用其他窗口刚创建的标签。
-    setCreating(kind !== 'auto')
+    // 宿主选定标签前先解除旧屏幕的输入权，避免按键落入上一个进程。
+    setCreating(true)
     change({ open: true })
-    connection.current.send({ type: 'new', kind, project: project() })
+    connection.current.send({ type: 'new', kind, project: project(), id: selected?.id })
   }
   function toggle() {
-    if (!open && !tabs.length) return create('auto')
-    change({ open: !open })
+    if (!open) return openTerminal('auto')
+    change({ open: false })
     setEditing(false)
   }
   function select(id) {
@@ -135,7 +135,7 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
       else if (switching) {
         const index = tabs.indexOf(selected) + (action === 'prevTab' ? -1 : 1)
         select(tabs[(index + tabs.length) % tabs.length].id)
-      } else create(action)
+      } else openTerminal(action)
     }
     // xterm 在目标元素内处理按键，必须先在捕获阶段排除已绑定的组合。
     window.addEventListener('keydown', handle, true)
@@ -177,7 +177,7 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
     {choices.map(({ kind, name }) => <Button key={kind} size="sm" disabled={!online}
       aria-label={'新建 ' + name} title={['新建 ' + name, ...keyLabels(kind)].join(' · ')}
       icon={compact ? <ShellIcon kind={kind} /> : <IconPlusOutlineRegular size={14} />}
-      onClick={() => create(kind)}>{!compact && name}</Button>)}
+      onClick={() => openTerminal(kind)}>{!compact && name}</Button>)}
     <div className="dgt-tools">
       {open && !vertical && <PositionSelect value={position} change={position => change({ position })} />}
       <Button size="sm" disabled={!settings} onClick={() => setEditing(true)}
@@ -209,7 +209,7 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
   </section>
 }
 
-/** 新建时才读取当前会话的项目，浏览历史或切换工作区不会影响既有 shell。 */
+/** 仅在展开或新建时读取当前项目，浏览历史或切换工作区不会影响既有 shell。 */
 function currentProject(ctx) {
   const { ids, byId } = ctx.sessions.list.getSnapshot()
   const id = ids.find(id => byId[id]?.retainedBy?.mainView > 0)

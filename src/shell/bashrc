@@ -3,18 +3,19 @@
 # PS0 只在交互命令实际提交后展开，不覆盖用户的 DEBUG trap。
 _dgt_preexec() {
   # HISTCONTROL 或 HISTIGNORE 忽略本次输入时，不能把上一条历史当作新命令。
-  [[ $HISTCMD != "$_dgt_prompt_history" ]] || return 0
-  local line
-  line=$(HISTTIMEFORMAT= builtin history 1)
-  if [[ $line =~ ^[[:space:]]*[0-9]+[[:space:]*]+(.*)$ ]]; then
-    line=${BASH_REMATCH[1]}
-    builtin printf '\033]2;dgt:%s\007' "${line//[[:cntrl:]]/ }"
+  local line='' record
+  if [[ $HISTCMD != "$_dgt_prompt_history" ]]; then
+    record=$(HISTTIMEFORMAT= builtin history 1)
+    if [[ $record =~ ^[[:space:]]*[0-9]+[[:space:]*]+(.*)$ ]]; then
+      line=${BASH_REMATCH[1]}
+    fi
   fi
+  builtin printf '\033]2;dgt:busy:%s\007' "${line//[[:cntrl:]]/ }"
 }
 _dgt_precmd() {
   local status=$?
   _dgt_prompt_history=$HISTCMD
-  builtin printf '\033]2;dgt:\007'
+  builtin printf '\033]2;dgt:idle:%s\007' "${PWD//[[:cntrl:]]/ }"
   return "$status"
 }
 PS0+='$(_dgt_preexec)'

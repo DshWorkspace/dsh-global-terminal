@@ -1,15 +1,59 @@
 import { execFile } from 'node:child_process'
 import { access, constants, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, normalize } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
 
+const wslShare = /^[/\\]{2}wsl(?:\$|\.localhost)[/\\]([^/\\]+)/iu
+
 /** DSH 在 WSL 下也会把 Windows 项目表示为挂载路径。WSL 自身的 UNC 共享仍用本地 shell。 */
 export function projectKind(project) {
-  if (!project || /^[/\\]{2}wsl(?:\$|\.localhost)[/\\]/iu.test(project)) return 'wsl'
+  if (!project || wslShare.test(project)) return 'wsl'
   return /^(?:[a-z]:[/\\]|[/\\]{2}|\/mnt\/[a-z](?:\/|$))/iu.test(project) ? 'pwsh' : 'wsl'
+}
+
+/** systemd 启动时可能缺少发行版环境变量，只在宿主启动时查询一次。 */
+export async function wslDistribution() {
+  if (process.env.WSL_DISTRO_NAME) return process.env.WSL_DISTRO_NAME
+  const result = await run('wslpath', ['-w', '/'], { timeout: 5000 }).catch(() => undefined)
+  return wslShare.exec(result?.stdout)?.[1]
+}
+
+/** 只用于比较，不改写显示和启动目录，也不把终端输出传给外部程序。 */
+export function projectPath(path, distro) {
+  if (!path) return
+  const share = wslShare.exec(path)
+  if (share && share[1].toLowerCase() === distro?.toLowerCase()) {
+    path = path.slice(share[0].length).replaceAll('\\', '/') || '/'
+  } else if (/^[/\\]{2}/u.test(path)) {
+    return '/' + normalize(path.replaceAll('\\', '/')).toLowerCase().replace(/\/$/u, '')
+  } else if (/^[a-z]:[/\\]/iu.test(path)) {
+    path = '/mnt/' + path[0] + path.slice(2).replaceAll('\\', '/')
+  }
+  const local = normalize(path).replace(/\/$/u, '') || '/'
+  return projectKind(local) === 'pwsh' ? local.toLowerCase() : local
+}
+
+/** 只有没有匹配项时才新建。全部忙时保持原选择，不把焦点转到另一个正在工作的进程。 */
+export function projectTab(tabs, project, id, distro) {
+  const current = tabs.find(tab => tab.id === id) ?? tabs[0]
+  if (!project) return current
+  const root = projectPath(project, distro)
+  const prefix = root === '/' ? root : root + '/'
+  const matches = tabs.filter(tab => {
+    if (tab.state !== 'running' || !tab.cwd) return false
+    const path = projectPath(tab.cwd, distro)
+    return path === root || path.startsWith(prefix)
+  })
+  if (!matches.length) return
+  for (const activity of ['idle', 'unknown']) {
+    if (current.activity === activity && matches.includes(current)) return current
+    const candidate = matches.find(tab => tab.activity === activity)
+    if (candidate) return candidate
+  }
+  return current
 }
 
 async function directory(path) {

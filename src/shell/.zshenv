@@ -10,9 +10,9 @@ unset DGT_ZDOTDIR
 # preexec 的第一个参数保留用户输入的别名、引号和参数，禁用历史时使用展开后的命令。
 _dgt_preexec() {
   local line=${1:-$3}
-  builtin printf '\033]2;dgt:%s\007' "${line//[[:cntrl:]]/ }"
+  builtin printf '\033]2;dgt:busy:%s\007' "${line//[[:cntrl:]]/ }"
 }
-_dgt_precmd() { builtin printf '\033]2;dgt:\007' }
+_dgt_precmd() { builtin printf '\033]2;dgt:idle:%s\007' "${PWD//[[:cntrl:]]/ }" }
 autoload -Uz add-zsh-hook
 add-zsh-hook preexec _dgt_preexec
 add-zsh-hook precmd _dgt_precmd

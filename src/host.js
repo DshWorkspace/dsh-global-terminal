@@ -3,7 +3,7 @@ import z from '@deepseek-ai/schemastery'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createWindowsTerminalSettingsReader } from 'dsh-terminal-sync/windows-terminal'
 import { launch } from './launch.js'
-import { projectKind } from './directories.js'
+import { projectKind, projectPath, projectTab, wslDistribution } from './directories.js'
 import { profilesOf } from './profiles.js'
 import { limits, route } from './protocol.js'
 
@@ -48,7 +48,8 @@ function attach(socket, terminal, token) {
 export function apply(ctx, config) {
   const server = new WebSocketServer({ noServer: true, maxPayload: limits.maxBufferedBytes })
   let terminals = new Map()
-  let opening = 0
+  const distro = wslDistribution()
+  const opening = new Map()
   const lifetime = new AbortController()
   const pending = new Set()
   const read = createWindowsTerminalSettingsReader()
@@ -60,8 +61,8 @@ export function apply(ctx, config) {
   }
   const roster = () => ({
     type: 'roster',
-    tabs: [...terminals.values()].map(({ kind, command, customTitle, terminal: { info } }) => ({
-      kind, id: info.id, state: info.state, exitCode: info.exitCode, cwd: info.cwd,
+    tabs: [...terminals.values()].map(({ kind, cwd, activity, command, customTitle, terminal: { info } }) => ({
+      kind, id: info.id, state: info.state, exitCode: info.exitCode, cwd, activity,
       title: customTitle || (info.state === 'running' && command) || info.title,
     })),
   })
@@ -94,19 +95,25 @@ export function apply(ctx, config) {
     if (terminals.delete(terminal.info.id)) changed()
   }
 
-  async function create(socket, kind, project) {
+  async function create(kind, project) {
     if (!configuration || !Object.hasOwn(configuration.profiles, kind)) throw new Error('终端配置尚未就绪')
     const terminal = await launch(ctx.subprocess, kind, configuration.profiles[kind], project, lifetime.signal)
     if (lifetime.signal.aborted) return terminal.dispose()
-    const entry = { kind, terminal }
+    const entry = { kind, terminal, cwd: terminal.info.cwd, activity: 'unknown' }
     terminals.set(terminal.info.id, entry)
     // 复用打包进来的 BrowserTerminal 的常驻 xterm。未挂载的标签也会收到命令开始和结束事件。
     terminal.screen.onTitleChange(title => {
-      if (!title.startsWith('dgt:')) return
-      const command = title.slice(4).trim()
-      if (command === entry.command) return
+      const event = /^dgt:(idle|busy):(.*)$/su.exec(title)
+      if (!event) return
+      // 标题可以被用户覆盖。忙闲由 shell 的事件决定，命令文本缺失也能识别忙碌。
+      const [, activity, value] = event
+      const cwd = activity === 'idle' ? value : entry.cwd
+      const command = activity === 'busy' ? value.trim() : ''
+      if (activity === entry.activity && cwd === entry.cwd && command === entry.command) return
+      entry.activity = activity
+      entry.cwd = cwd
       entry.command = command
-      if (!entry.customTitle) changed()
+      changed()
     })
     terminal.setStateListener(() => {
       if (terminal.info.state !== 'exited') return changed()
@@ -117,7 +124,24 @@ export function apply(ctx, config) {
       })
     })
     changed()
-    send(socket, { type: 'created', id: terminal.info.id })
+    return terminal.info.id
+  }
+
+  /** 展开时用宿主的最新目录和忙闲状态选择，多个窗口同时展开同一项目时共用一次启动。 */
+  async function open({ kind, project, id }) {
+    const distribution = await distro
+    const key = projectPath(project, distribution)
+    if (kind === 'auto') {
+      const tab = projectTab(roster().tabs, project, id, distribution)
+      if (tab) return tab.id
+      if (opening.has(key)) return opening.get(key)
+      kind = projectKind(project)
+    }
+    const task = create(kind, project)
+    opening.set(key, task)
+    try { return await task } finally {
+      if (opening.get(key) === task) opening.delete(key)
+    }
   }
 
   function connect(socket, peer) {
@@ -136,11 +160,7 @@ export function apply(ctx, config) {
       const message = JSON.parse(raw.toString())
       switch (message.type) {
         case 'new': {
-          // 多窗口同时展开空面板时共用首次启动，显式新建不合并。
-          if (message.kind === 'auto' && (terminals.size || opening)) return
-          const kind = message.kind === 'auto' ? projectKind(message.project) : message.kind
-          opening++
-          try { await create(socket, kind, message.project) } finally { opening-- }
+          send(socket, { type: 'created', id: await open(message) })
           return
         }
         case 'rename': {

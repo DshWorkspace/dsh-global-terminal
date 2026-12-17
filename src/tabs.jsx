@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
+const activityLabels = { idle: '空闲', busy: '忙碌', unknown: '状态未知' }
+
 /** 竖栏的新建按钮沿用原有的两种终端图标。 */
 export function ShellIcon({ kind }) {
   return <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" data-kind={kind}>
@@ -56,7 +58,8 @@ export function Tabs({ tabs, selected, vertical, select, send }) {
     {tabs.map((tab, index) => {
       const { id, title, kind } = tab
       const shell = kind === 'pwsh' ? 'PowerShell 7' : 'WSL'
-      const hint = [title, shell !== title && shell, tab.cwd, '双击重命名 · 中键关闭'].filter(Boolean).join('\n')
+      const activity = tab.state === 'running' && activityLabels[tab.activity]
+      const hint = [title, shell !== title && shell, tab.cwd, activity, '双击重命名 · 中键关闭'].filter(Boolean).join('\n')
       const close = () => send({ type: 'close', id })
       return <div key={id} className="dgt-item" data-current={tab === selected} data-drop={drop === id || undefined}
         onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
