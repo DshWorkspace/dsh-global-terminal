@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          repository: lingsamuel/dsh-terminal-sync
+          repository: DshWorkspace/dsh-terminal-sync
           ref: 6e72a5bd3ff1b1002d83a651e2d3f601a7bb6141
           path: .runtime/dsh-terminal-sync
           persist-credentials: false
