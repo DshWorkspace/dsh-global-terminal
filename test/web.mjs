@@ -107,6 +107,38 @@ async function output(pattern) {
   await page.waitForFunction(source => new RegExp(source).test(document.querySelector('[data-global-screen] .xterm-rows')?.textContent), pattern.source)
 }
 
+async function checkClipboard() {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
+  await page.evaluate(() => navigator.clipboard.writeText('DgtPaste'))
+  await command("printf 'Dgt%s\\n' Clipboard")
+  const line = await screen().locator(':scope > div').filter({ hasText: /^DgtClipboard\s*$/u }).boundingBox()
+  // 保留一段尚未提交的输入，确认复制没有同时向 shell 发送中断。
+  await page.keyboard.insertText('echo cancel-')
+  await page.mouse.dblclick(line.x + 20, line.y + line.height / 2)
+  await page.locator('[data-global-screen] .xterm-selection > div').first().waitFor()
+  await page.keyboard.press('Control+c')
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'DgtClipboard')
+  await page.context().clearPermissions()
+
+  const rows = await screen().elementHandle()
+  await page.keyboard.press('Control+v')
+  await output(/echo cancel-DgtClipboard/)
+  await page.keyboard.press('Control+c')
+  await page.keyboard.insertText("printf 'paste<%s>\\n' '")
+  await page.keyboard.press('Control+v')
+  // 右键菜单与键盘粘贴共用原生 paste 事件，连续粘贴能暴露遗留的 quoted-insert。
+  await page.locator('[data-global-screen] textarea').evaluate(input => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '_menu')
+    input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }))
+  })
+  await page.keyboard.insertText("'")
+  await page.keyboard.press('Enter')
+  await output(/paste<DgtClipboard_menu>/)
+  assert(await rows.evaluate(node => node.isConnected), '取消粘贴行不应重载终端')
+  console.log('选区复制、连续粘贴和无选区取消输入通过')
+}
+
 async function rename(tab, initial, value, key = 'Enter') {
   await tab.dblclick()
   const editor = page.getByRole('textbox', { name: '重命名终端' })
@@ -226,6 +258,7 @@ try {
   const pid = /PID=(\d+) val=177/u.exec(await screen().textContent())[1]
   assert((await screen().textContent()).includes(a), '未在 Alpha 目录启动 WSL')
   console.log('WSL 已启动，PID', pid)
+  await checkClipboard()
   await command('sleep 3 && echo "done=$$"')
   await panel.getByRole('tab', { name: /sleep 3 && echo "done=\$\$"/ }).waitFor()
   await rename(active, 'alpha', '编译')
@@ -258,8 +291,16 @@ try {
   assert.equal(await tabs.count(), 2, '项目内全部忙时保留原标签')
   await page.keyboard.press('Alt+1')
   await checkTab(panel, 3, 'beta')
+  await status('\\beta', '空闲')
+  await context.grantPermissions(['clipboard-write'], { origin })
+  await page.evaluate(() => navigator.clipboard.writeText('DgtPowerShellPaste'))
+  await context.clearPermissions()
+  await page.keyboard.press('Control+v')
+  await output(/DgtPowerShellPaste/)
+  await page.keyboard.press('Control+c')
   await command('Write-Output ("PSOK" + (40+2)); (Get-Location).Path')
   await output(/PSOK42/)
+  console.log('PowerShell 7 粘贴、取消当前行、后续输入通过')
   await output(/\\beta/)
   await command('Start-Sleep -Seconds 2')
   await panel.getByRole('tab', { name: /Start-Sleep -Seconds 2/ }).waitFor()

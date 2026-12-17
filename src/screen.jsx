@@ -19,6 +19,13 @@ export function Screen({ connection, tab, appearance, theme }) {
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(node)
+    // 让浏览器触发 xterm 原生的 copy/paste，避免先把 ^V 或 ^C 发给 shell。
+    // shell 对粘贴内容的高亮不属于终端选区，此时 Ctrl+C 仍用于中断。
+    term.attachCustomKeyEventHandler(event => {
+      if (event.type !== 'keydown' || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.isComposing) return true
+      const key = event.key.toLowerCase()
+      return key !== 'v' && !(key === 'c' && term.hasSelection())
+    })
     const palette = new TerminalTheme(term)
     const ime = observeImeCommits(term, node)
     const cursor = observeTerminalCursor(term, node, () => palette.cursor)
