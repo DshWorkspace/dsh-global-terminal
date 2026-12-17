@@ -1,4 +1,4 @@
-# dsh-global-terminal
+# <img src="assets/global-terminal-icon.svg" width="30" height="30" alt=""> dsh-global-terminal
 
 在 DeepSeek Harness Web 底部使用 PowerShell 7 和 WSL。切换项目、聊天或重新打开网页，标签里的进程和工作目录都会保留，直到关闭标签、退出 shell 或 DSH 服务停止。shell 退出后自动移除标签。
 
