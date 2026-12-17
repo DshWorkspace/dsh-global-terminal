@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 
-/** 自定义名称或命令覆盖了 profile 名称时，仍能从图形区分两种 shell。 */
-function ShellIcon({ kind }) {
+/** 竖栏的新建按钮沿用原有的两种终端图标。 */
+export function ShellIcon({ kind }) {
   return <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden="true" data-kind={kind}>
     {kind === 'pwsh' ? <>
       <path fill="#2374ce" d="M4 2h14q2 0 1.5 2L16 16q-.4 1.5-2 1.5H1.8q-1.7 0-1.3-1.6L3 3.2Q3.2 2 4 2Z" />
@@ -54,7 +54,9 @@ export function Tabs({ tabs, selected, vertical, select, send }) {
   return <div ref={list} className="dgt-tabs" role="tablist" aria-label="终端标签"
     aria-orientation={vertical ? 'vertical' : 'horizontal'}>
     {tabs.map((tab, index) => {
-      const { id, title } = tab
+      const { id, title, kind } = tab
+      const shell = kind === 'pwsh' ? 'PowerShell 7' : 'WSL'
+      const hint = [title, shell !== title && shell, tab.cwd, '双击重命名 · 中键关闭'].filter(Boolean).join('\n')
       const close = () => send({ type: 'close', id })
       return <div key={id} className="dgt-item" data-current={tab === selected} data-drop={drop === id || undefined}
         onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
@@ -85,13 +87,14 @@ export function Tabs({ tabs, selected, vertical, select, send }) {
         {editing === id ? <TitleEditor title={title} finish={next => {
           if (next !== undefined) send({ type: 'rename', id, title: next })
           setEditing(undefined)
-        }} /> : <button role="tab" aria-selected={tab === selected} title={title + '\n' + tab.cwd + '\n双击重命名 · 中键关闭'}
+        }} /> : <button role="tab" aria-selected={tab === selected} title={hint} aria-description={shell}
           onClick={() => select(id)} onDoubleClick={() => setEditing(id)}>
-          <ShellIcon kind={tab.kind} />
-          <span>{index + 1} · {title}</span>{tab.state !== 'running' && ' (已退出)'}
+          <span>{title}</span>{tab.state !== 'running' && ' (已退出)'}
         </button>}
-        <button aria-label={'关闭终端 ' + (index + 1)} onClick={close}>
-          <IconCloseOutlineRegular size={13} /></button>
+        <button className="dgt-close" data-kind={kind} aria-label={'关闭终端 ' + (index + 1)} onClick={close}>
+          <span>{index + 1}</span>
+          <IconCloseOutlineRegular size={13} />
+        </button>
       </div>
     })}
   </div>

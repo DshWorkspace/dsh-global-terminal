@@ -103,15 +103,52 @@ async function rename(tab, value, key = 'Enter') {
   await editor.waitFor({ state: 'detached' })
 }
 
-async function dragDivider(panel, dx) {
+async function dragDivider(panel, width) {
   const handle = await panel.getByRole('separator', { name: '调整标签栏宽度' }).boundingBox()
   const list = panel.getByRole('tablist')
   const before = await list.boundingBox()
+  const dx = (width - before.width) * (await panel.getAttribute('data-position') === 'left' ? 1 : -1)
   await page.mouse.move(handle.x + handle.width / 2, handle.y + 12)
   await page.mouse.down()
   await page.mouse.move(handle.x + handle.width / 2 + dx, handle.y + 12, { steps: 6 })
   await page.mouse.up()
-  assert(Math.abs((await list.boundingBox()).width - before.width - Math.abs(dx)) < 3)
+  assert(Math.abs((await list.boundingBox()).width - width) < 3)
+}
+
+async function checkTab(panel, number, title) {
+  const row = panel.locator('.dgt-item').nth(number - 1)
+  await row.getByRole('tab', { name: title, exact: true }).waitFor()
+  assert.equal(await row.getByRole('tab').textContent(), title)
+  assert.equal(await row.getByRole('button', { name: '关闭终端 ' + number }).textContent(), String(number))
+}
+
+async function checkBadges(panel) {
+  const tab = panel.getByRole('tab').first()
+  const close = panel.getByRole('button', { name: '关闭终端 1' })
+  const number = close.locator('span')
+  const icon = close.locator('svg')
+  const styles = () => panel.locator('.dgt-close').evaluateAll(nodes => nodes.map(node => {
+    const { borderRadius, backgroundColor } = getComputedStyle(node)
+    return { borderRadius, backgroundColor }
+  }))
+  await page.mouse.move(0, 0)
+  assert(await number.isVisible() && !await icon.isVisible())
+  const initial = await styles()
+  assert.equal(initial[0].borderRadius, '50%')
+  assert.notEqual(initial[1].borderRadius, '50%')
+  assert.notEqual(initial[0].backgroundColor, initial[1].backgroundColor)
+  const bounds = await tab.boundingBox()
+  await tab.hover()
+  assert(!await number.isVisible() && await icon.isVisible())
+  assert.deepEqual(await styles(), initial)
+  assert.deepEqual(await tab.boundingBox(), bounds)
+  await page.mouse.move(0, 0)
+  await tab.focus()
+  await page.keyboard.press('Tab')
+  assert(await close.evaluate(button => button === document.activeElement))
+  assert(!await number.isVisible() && await icon.isVisible())
+  await panel.locator('.xterm-screen').click()
+  await number.waitFor()
 }
 
 try {
@@ -180,6 +217,7 @@ try {
   await panel.getByRole('tab', { name: /sleep 3 && echo "done=\$\$"/ }).waitFor()
   await rename(active, '编译')
   await panel.getByRole('tab', { name: /编译/ }).waitFor()
+  assert((await active.getAttribute('title')).includes('编译\nWSL\n' + a))
   await page.keyboard.press('Alt+Backquote')
   await panel.locator('[data-global-screen]').waitFor({ state: 'detached' })
   await page.keyboard.press('Alt+Backquote')
@@ -199,7 +237,10 @@ try {
   await command('Start-Sleep -Seconds 2')
   await panel.getByRole('tab', { name: /Start-Sleep -Seconds 2/ }).waitFor()
   await panel.getByRole('tab', { name: /PowerShell 7/ }).waitFor()
-  assert.deepEqual(await tabs.locator('svg').evaluateAll(nodes => nodes.map(node => node.dataset.kind)), ['wsl', 'pwsh'])
+  await checkTab(panel, 1, 'ArchWSL')
+  await checkTab(panel, 2, 'PowerShell 7')
+  assert.equal(await tabs.locator('svg').count(), 0)
+  await checkBadges(panel)
   const barItems = panel.locator('.dgt-bar [aria-expanded], .dgt-bar [role=tab], .dgt-bar > button, .dgt-tools')
   const boxes = await barItems.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()))
   assert(boxes.length >= 6 && boxes.every((rect, i) => Math.abs(rect.y - boxes[0].y) < 6 && (!i || rect.x > boxes[i - 1].x)))
@@ -211,21 +252,36 @@ try {
   await page.setViewportSize({ width: 1450, height: 940 })
   console.log('PowerShell 从 Beta 项目启动')
   for (const [side, key] of [['left', 'ArrowUp'], ['bottom', 'ArrowRight'], ['right', 'ArrowLeft'], ['top', 'ArrowDown']]) {
-    await panel.locator('select').selectOption(side)
-    const item = panel.locator('[aria-selected="true"]')
-    const before = await item.textContent()
-    await panel.locator('.xterm-screen').click()
+    const vertical = side === 'left' || side === 'right'
+    const before = await active.textContent()
+    if (vertical) await panel.locator('select').selectOption(side)
+    else {
+      await panel.getByRole('button', { name: '终端设置' }).click()
+      const dialog = page.getByRole('dialog', { name: '终端设置' })
+      await dialog.getByRole('combobox', { name: '标签栏位置' }).selectOption(side)
+      await dialog.getByRole('button', { name: '保存' }).click()
+    }
+    await focused()
+    assert.equal(await active.textContent(), before)
     await page.keyboard.press('Alt+' + key)
     await page.waitForFunction(text => document.querySelector('.dgt [aria-selected="true"]')?.textContent !== text, before)
     await focused()
     const tab = await tabs.first().boundingBox()
     const body = await panel.locator('.dgt-pane').boundingBox()
     assert({ left: tab.x < body.x, right: tab.x > body.x, top: tab.y < body.y, bottom: tab.y > body.y }[side])
-    if (side === 'left' || side === 'right') {
-      await dragDivider(panel, side === 'left' ? 40 : -40)
+    if (vertical) {
+      assert(Math.abs(body.height - expanded.height) <= 1)
+      const bar = panel.locator('.dgt-bar')
+      await dragDivider(panel, side === 'left' ? 110 : 180)
+      const bounds = await bar.boundingBox()
+      const buttons = await bar.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()))
+      assert.equal(buttons.length, 4)
+      assert(buttons.every(rect => rect.y === buttons[0].y && rect.left >= bounds.x && rect.right <= bounds.x + bounds.width))
+      assert(bounds.y + bounds.height <= tab.y && bounds.width === (await panel.getByRole('tablist').boundingBox()).width)
+      if (side === 'left') await checkBadges(panel)
       const first = side === 'left' ? 'PowerShell 7' : 'ArchWSL'
       await tabs.first().dragTo(tabs.last())
-      await panel.getByRole('tab', { name: '1 · ' + first }).waitFor()
+      await checkTab(panel, 1, first)
     }
   }
   await page.keyboard.press('Alt+ArrowLeft')
@@ -242,7 +298,7 @@ try {
   await writeFile(fixture, JSON.stringify(settings))
   await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-global-screen]')).backgroundColor === 'rgb(17, 34, 51)')
   await page.keyboard.press('Alt+q')
-  await panel.getByRole('tab', { name: /3 · ArchWSL/ }).waitFor()
+  await checkTab(panel, 3, 'ArchWSL')
   await command('echo "hot=$$"')
   await output(/hot=\d+/)
   assert(!(await screen().textContent()).includes('hot=' + pid))
@@ -260,9 +316,9 @@ try {
   await page.bringToFront()
   await panel.locator('select').selectOption('right')
   await tabs.first().dragTo(tabs.last())
-  await other.locator('.dgt').getByRole('tab', { name: '2 · 跨窗口名称' }).waitFor()
+  await checkTab(other.locator('.dgt'), 2, '跨窗口名称')
   await tabs.last().dragTo(tabs.first())
-  await other.locator('.dgt').getByRole('tab', { name: '1 · 跨窗口名称' }).waitFor()
+  await checkTab(other.locator('.dgt'), 1, '跨窗口名称')
   await panel.getByRole('button', { name: '接管输入' }).click()
   await command('echo "owner=$$"')
   await output(new RegExp('owner=' + pid))
@@ -285,6 +341,16 @@ try {
   console.log('关闭所有 DSH 页面后仍能接回原进程')
   await page.locator('.dgt [role=tab]').click({ button: 'middle' })
   await page.locator('.dgt [role=tab]').waitFor({ state: 'detached' })
+  const empty = page.locator('.dgt')
+  await empty.getByRole('button', { name: '终端设置' }).click()
+  const dialog = page.getByRole('dialog', { name: '终端设置' })
+  await dialog.getByRole('combobox').selectOption('top')
+  await dialog.getByRole('textbox').first().fill('')
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await empty.getByRole('button', { name: '新建 ArchWSL' }).click()
+  await checkTab(empty, 1, 'ArchWSL')
+  await empty.getByRole('button', { name: '关闭终端 1' }).click()
+  await empty.getByRole('tab').waitFor({ state: 'detached' })
   await openProject('WinDrive')
   await page.keyboard.press('Alt+Backquote')
   await page.locator('.dgt [aria-expanded=false]').click()

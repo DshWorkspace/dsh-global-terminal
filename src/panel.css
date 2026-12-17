@@ -16,30 +16,50 @@
 .dgt-body, .dgt-pane { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .dgt-pane { flex-direction: column; }
 .dgt[data-position=right] .dgt-body { flex-direction: row-reverse; }
+/* 竖栏只有标签列表滚动。最窄 110px 时四个图标仍可排成一行。 */
+.dgt-side {
+  display: flex; flex: none; flex-direction: column;
+  width: min(var(--dgt-tab-width), 50%); background: var(--dsw-alias-bg-l1);
+}
+.dgt-side .dgt-bar { flex-wrap: nowrap; gap: 2px; padding: 3px 4px; }
+.dgt-side .dgt-tools { display: contents; }
+.dgt-side .dgt-bar button { flex: 0 1 28px; padding: 0; }
+.dgt-side .dgt-tools button { margin-inline-start: auto; }
 /* 每个横排标签是独立换行单元，新建和设置可以接在最后一个标签后面。 */
 .dgt-tabs[aria-orientation=horizontal] { display: contents; }
 .dgt-tabs[aria-orientation=vertical] {
-  display: flex; flex: none; flex-direction: column; gap: 4px; padding: 4px 6px; overflow: auto;
-  box-sizing: border-box; width: min(var(--dgt-tab-width), 50%); background: var(--dsw-alias-bg-l1);
+  display: flex; flex-direction: column; gap: 4px; padding: 4px 6px; overflow: auto;
 }
 .dgt-item { flex: none; min-width: 0; gap: 1px; padding: 1px 3px; border-radius: var(--dsw-radius-sm); }
 .dgt-bar .dgt-item { max-width: min(16rem, 100%); box-sizing: border-box; }
 .dgt-item[data-drop] { outline: 2px solid var(--dsw-alias-label-secondary); }
-.dgt-item:hover, .dgt-item button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dgt-item:hover, .dgt-item [role=tab]:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dgt-item[data-current=true] { background: var(--dsw-alias-bg-base); box-shadow: 0 0 0 1px var(--dsw-alias-border-l3); }
 .dgt-item button, .dgt-message button {
   cursor: pointer; border: 0; background: transparent; color: inherit; padding: 4px; border-radius: var(--dsw-radius-sm);
 }
 .dgt-item [role=tab] { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; white-space: nowrap; }
-.dgt-item [role=tab] svg { flex: none; }
 .dgt-item [role=tab] span { overflow: hidden; text-overflow: ellipsis; }
 .dgt-title { width: 10rem; min-width: 0; flex: auto; }
-.dgt-item button:last-child { display: flex; }
+/* 编号和关闭图标叠在同一格，切换时多位编号也保留原宽度。 */
+.dgt-item .dgt-close {
+  display: grid; place-items: center; flex: none; box-sizing: border-box;
+  min-width: 22px; height: 22px; padding: 0 2px; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.dgt-close[data-kind=pwsh] {
+  border-radius: 5px; background: var(--dsw-static-blue-100); color: var(--dsw-static-blue-900);
+}
+.dgt-close[data-kind=wsl] {
+  border-radius: 50%; background: var(--dsw-static-amber-100); color: var(--dsw-static-amber-900);
+}
+.dgt-close > * { grid-area: 1 / 1; }
+.dgt-close svg, .dgt-item:is(:hover, :focus-within) .dgt-close span { visibility: hidden; }
+.dgt-item:is(:hover, :focus-within) .dgt-close svg { visibility: visible; }
 .dgt-pane .xterm-viewport { background: transparent; }
 .dgt-empty { margin: auto; color: var(--dsw-alias-label-secondary); }
 .dgt-settings { display: grid; gap: 10px; max-height: 56dvh; overflow: auto; font-size: 13px; }
 .dgt-settings label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.dgt select, .dgt-title, .dgt-settings input {
+.dgt select, .dgt-title, .dgt-settings input, .dgt-settings select {
   background: var(--dsw-alias-bg-base); color: inherit; border: 1px solid var(--dsw-alias-border-l3);
   padding: 4px 6px; border-radius: var(--dsw-radius-sm); font: inherit;
 }

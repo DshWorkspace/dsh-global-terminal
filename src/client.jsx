@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, Modal, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button, Modal, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import { connect } from './connection.js'
 import { defaultKeys, matchKey, resolveKeys } from './keys.js'
 import { Screen } from './screen.jsx'
-import { Tabs } from './tabs.jsx'
+import { ShellIcon, Tabs } from './tabs.jsx'
 import './panel.css'
 
 export const inject = ['slots', 'shortcuts', 'sessions', 'workspaces']
@@ -18,16 +20,24 @@ function loadLayout() {
   } catch { return initial }
 }
 
-function KeySettings({ local, settings, describe, save, close }) {
-  const [draft, setDraft] = useState(local)
+function PositionSelect({ value, change }) {
+  return <select aria-label="标签栏位置" value={value} onChange={event => change(event.target.value)}>
+    {Object.entries(positions).map(([value, label]) => <option key={value} value={value}>标签在{label}</option>)}
+  </select>
+}
+
+function TerminalSettings({ layout, showPosition, settings, describe, save, close }) {
+  const [draft, setDraft] = useState(layout.keys)
+  const [position, setPosition] = useState(layout.position)
   const { active, notes } = resolveKeys(settings, draft, describe)
   const synced = [...active.values()].filter(item => item.scope === 'open')
-  return <Modal open onClose={close} title="终端快捷键" closeLabel="关闭" footer={<>
-    <Button onClick={() => setDraft(defaultKeys)}>恢复默认</Button>
+  return <Modal open onClose={close} title={showPosition ? '终端设置' : '终端快捷键'} closeLabel="关闭" footer={<>
+    <Button onClick={() => setDraft(defaultKeys)}>恢复默认快捷键</Button>
     <Button variant="outline" onClick={close}>取消</Button>
-    <Button variant="primary" onClick={() => { save(draft); close() }}>保存</Button>
+    <Button variant="primary" onClick={() => { save({ keys: draft, position }); close() }}>保存</Button>
   </>}>
     <div className="dgt-settings">
+      {showPosition && <label>标签栏位置<PositionSelect value={position} change={setPosition} /></label>}
       {[{ kind: 'toggle', name: '展开或收起终端' }, ...settings.choices].map(({ kind, name }) => <label key={kind}>{name}
         <input value={draft[kind] ?? ''} spellCheck={false} placeholder="留空禁用"
           onChange={event => setDraft({ ...draft, [kind]: event.target.value })} />
@@ -57,9 +67,14 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
   const { open, height, width, position } = layout
   const selected = tabs.find(tab => tab.id === layout.id) ?? tabs[0]
   const vertical = position === 'left' || position === 'right'
+  const compact = open && vertical
   const keys = useMemo(() => resolveKeys(settings, layout.keys, describe), [settings, layout.keys, describe, commands, fixed])
   const change = patch => setLayout(previous => ({ ...previous, ...patch }))
 
+  // 换边时原先的下拉框或设置按钮可能已卸载，把输入焦点交还当前终端。
+  useLayoutEffect(() => {
+    root.current.querySelector('.xterm-helper-textarea')?.focus()
+  }, [position])
   useEffect(() => {
     try { localStorage.setItem(storeKey, JSON.stringify(layout)) } catch { /* 禁用存储时仍可使用当前窗口。 */ }
   }, [layout])
@@ -151,31 +166,38 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
   const keyLabels = action => [...keys.active.values()].filter(binding => binding.action === action).map(binding => binding.label)
   const appearance = choices.find(choice => choice.kind === selected?.kind)?.appearance
   const displayError = error || (!online && open ? '正在连接终端…' : '')
+  const toggleLabel = (open ? '收起终端' : '展开终端') + (tabs.length ? ' (' + tabs.length + ')' : '')
+  const bar = <div className="dgt-bar">
+    <Button size="sm" aria-expanded={open} onClick={toggle} disabled={!open && (!online || !settings)}
+      aria-label={toggleLabel} title={[toggleLabel, ...keyLabels('toggle')].join(' · ')}>
+      {compact ? <IconChevronDownOutlineRegular size={16} /> :
+        <><span aria-hidden="true">{open ? '⌄' : '⌃'}</span> 终端{tabs.length > 0 && ' (' + tabs.length + ')'}</>}
+    </Button>
+    {!vertical && tabList}
+    {choices.map(({ kind, name }) => <Button key={kind} size="sm" disabled={!online}
+      aria-label={'新建 ' + name} title={['新建 ' + name, ...keyLabels(kind)].join(' · ')}
+      icon={compact ? <ShellIcon kind={kind} /> : <IconPlusOutlineRegular size={14} />}
+      onClick={() => create(kind)}>{!compact && name}</Button>)}
+    <div className="dgt-tools">
+      {open && !vertical && <PositionSelect value={position} change={position => change({ position })} />}
+      <Button size="sm" disabled={!settings} onClick={() => setEditing(true)}
+        aria-label={compact ? '终端设置' : '快捷键'} title={compact ? '标签栏位置与快捷键' : keys.notes.join('\n')}>
+        {compact ? <IconSettingsOutlineRegular size={16} /> : '快捷键'}
+      </Button>
+    </div>
+  </div>
   return <section ref={root} className="dgt" data-position={position} data-open={open}
     aria-label="全局终端" style={open ? { height } : undefined}>
     {open && separator('horizontal', '调整终端高度')}
-    <div className="dgt-bar">
-      <Button variant="ghost" size="sm" aria-expanded={open} onClick={toggle} disabled={!open && (!online || !settings)}
-        title={keyLabels('toggle').join(' · ')}><span aria-hidden="true">{open ? '⌄' : '⌃'}</span> 终端{tabs.length > 0 && ' (' + tabs.length + ')'}</Button>
-      {!vertical && tabList}
-      {choices.map(({ kind, name }) => <Button key={kind} variant="ghost" size="sm" disabled={!online}
-        title={['新建 ' + name, ...keyLabels(kind)].join(' · ')}
-        icon={<IconPlusOutlineRegular size={14} />} onClick={() => create(kind)}>{name}</Button>)}
-      <div className="dgt-tools">
-        {open && <select aria-label="标签栏位置" value={position} onChange={event => change({ position: event.target.value })}>
-          {Object.entries(positions).map(([value, label]) => <option key={value} value={value}>标签在{label}</option>)}
-        </select>}
-        <Button variant="ghost" size="sm" disabled={!settings} title={keys.notes.join('\n')} onClick={() => setEditing(!editing)}>快捷键</Button>
-      </div>
-    </div>
-    {editing && <KeySettings local={layout.keys} settings={settings} describe={describe}
-      save={keys => change({ keys })} close={() => setEditing(false)} />}
+    {!compact && bar}
+    {editing && <TerminalSettings layout={layout} showPosition={compact} settings={settings} describe={describe}
+      save={change} close={() => setEditing(false)} />}
     {open && <>
       {displayError && <div className="dgt-message" role="status">{displayError}
         {error && <button onClick={() => { connection.current.attach(); setError('') }}>重新连接</button>}</div>}
       <div className="dgt-body" style={{ '--dgt-tab-width': width + 'px' }}>
-        {vertical && tabList}
-        {vertical && selected && separator('vertical', '调整标签栏宽度')}
+        {vertical && <div className="dgt-side">{bar}{tabList}</div>}
+        {vertical && separator('vertical', '调整标签栏宽度')}
         <div className="dgt-pane">
           {creating && <div className="dgt-empty">正在启动终端…</div>}
           {!selected && online && !creating && <div className="dgt-empty">选择终端类型新建标签</div>}
