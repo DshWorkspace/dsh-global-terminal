@@ -1,6 +1,6 @@
 {
   "name": "dsh-global-terminal",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "icon": "./assets/global-terminal-icon.svg",
   "description": "DeepSeek Harness Web 跨项目、跨会话的底部多标签终端",
   "type": "module",
