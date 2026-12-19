@@ -107,6 +107,38 @@ async function output(pattern) {
   await page.waitForFunction(source => new RegExp(source).test(document.querySelector('[data-global-screen] .xterm-rows')?.textContent), pattern.source)
 }
 
+async function checkSidebarResize() {
+  await command("PROMPT='DgtLeft> ' RPROMPT=DgtRight zsh -f")
+  const prompts = () => screen().locator(':scope > div').filter({ hasText: /^DgtLeft>/ })
+  await prompts().filter({ hasText: /DgtRight/ }).waitFor()
+  const initial = await prompts().textContent()
+  const handle = await page.locator('[data-side="sidebar"]').boundingBox()
+  const x = handle.x + handle.width / 2
+  const y = handle.y + handle.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  // 暂停本次测试启动的 DSH，让多次拖动发生在首个尺寸回执到达之前。
+  host.kill('SIGSTOP')
+  try {
+    for (const dx of [120, 40, 140]) await page.mouse.move(x + dx, y, { steps: 6 })
+  } finally {
+    host.kill('SIGCONT')
+  }
+
+  await page.waitForFunction(length => [...document.querySelectorAll('[data-global-screen] .xterm-rows > div')]
+    .some(row => /^DgtLeft>\s+DgtRight\s*$/u.test(row.textContent) && row.textContent.length < length - 10), initial.length)
+  assert.equal(await prompts().count(), 1, '缩窄后不应留下错行的提示符')
+  await page.mouse.move(x, y, { steps: 8 })
+  await page.mouse.up()
+  await page.waitForFunction(text => [...document.querySelectorAll('[data-global-screen] .xterm-rows > div')]
+    .some(row => row.textContent === text), initial)
+  await reopen()
+  await output(/DgtLeft>\s+DgtRight/)
+  assert.equal(await prompts().count(), 1, '宿主恢复的屏幕也应只有一行提示符')
+  await command('exit')
+  console.log('连续拖动侧栏、延迟回执和终端快照通过')
+}
+
 async function checkClipboard() {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
   await page.evaluate(() => navigator.clipboard.writeText('DgtPaste'))
@@ -253,6 +285,7 @@ try {
   const expanded = await panel.boundingBox()
   assert(expanded.x >= sidebarBox.x + sidebarBox.width && expanded.width === main.width)
   assert.equal(expanded.y + expanded.height, main.y + main.height)
+  await checkSidebarResize()
   await command('export PROBE=177; echo "PID=$$ val=$PROBE"; pwd')
   await output(/PID=\d+ val=177/)
   const pid = /PID=(\d+) val=177/u.exec(await screen().textContent())[1]

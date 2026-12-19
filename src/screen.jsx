@@ -40,36 +40,61 @@ export function Screen({ connection, tab, appearance, theme }) {
         begin = end
       }
     })
+    // 一次只提交一个尺寸。拖动期间跳过中间值，等上一次重绘后再量当前布局。
+    let sizePending = true
+    let redrawTimer
     function measure() {
-      if (term.options.disableStdin || !node.clientWidth || !node.clientHeight) return
+      if (sizePending || term.options.disableStdin || !node.clientWidth || !node.clientHeight) return
       const size = fit.proposeDimensions()
       if (!size) return
       const cols = Math.min(limits.maxCols, size.cols)
       const rows = Math.min(limits.maxRows, size.rows)
       if (cols === term.cols && rows === term.rows) return
-      term.resize(cols, rows)
+      sizePending = true
       connection.input({ type: 'resize', cols, rows })
+    }
+    function finishResize(data) {
+      clearTimeout(redrawTimer)
+      redrawTimer = undefined
+      term.write(data, () => {
+        if (live.current?.term !== term) return
+        sizePending = false
+        measure()
+      })
     }
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     live.current = { term, palette, measure }
     const detach = connection.follow(tab.id, frame => {
-      if (frame.type === 'output') return term.write(frame.data)
-      if (frame.type === 'ack') return
-      if (frame.type === 'snapshot') {
-        term.reset()
-        term.resize(frame.info.cols, frame.info.rows)
-        term.write(frame.screen)
+      if (frame.type === 'output') {
+        if (redrawTimer !== undefined) return finishResize(frame.data)
+        return term.write(frame.data)
       }
+      if (frame.type === 'ack') return
       term.options.disableStdin = !frame.writable
       setReadOnly(!frame.writable && frame.info.state === 'running')
-      if (!frame.writable) term.resize(frame.info.cols, frame.info.rows)
-      else {
-        measure()
-        if (frame.type === 'snapshot' && !document.activeElement?.matches('.dgt-title')) term.focus()
+      // write 异步解析，resize 却立即生效。用同一个写队列按宿主顺序切换网格，
+      // 让旧输出和重连快照按各自的列宽解析，右侧提示符才不会溢到下一行。
+      sizePending = true
+      clearTimeout(redrawTimer)
+      redrawTimer = undefined
+      term.write('', () => {
+        if (live.current?.term !== term) return
+        if (frame.type === 'snapshot') term.reset()
+        term.resize(frame.info.cols, frame.info.rows)
+      })
+      if (frame.type === 'snapshot') {
+        finishResize(frame.screen)
+        if (frame.writable && !document.activeElement?.matches('.dgt-title')) term.focus()
+      } else if (frame.writable) {
+        // state 只确认 PTY 尺寸。过早再次缩窄会让宿主把几次重绘按最后的列宽解析。
+        // 等首批输出，像 sleep 这样不响应 SIGWINCH 的程序最多等 150 ms。
+        redrawTimer = setTimeout(() => finishResize(''), 150)
       }
     })
     return () => {
+      live.current = null
+      clearTimeout(redrawTimer)
       detach()
       observer.disconnect()
       for (const item of [input, cursor, ime, palette, term]) item.dispose()
