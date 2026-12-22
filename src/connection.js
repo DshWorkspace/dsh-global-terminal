@@ -53,7 +53,7 @@ export function connect(receive) {
       }
     },
     input(command) {
-      if (selected) send({ type: 'input', token: generation, command: { ...command, sequence: ++sequence } })
+      if (selected && send({ type: 'input', token: generation, command: { ...command, sequence: ++sequence } })) return sequence
     },
     dispose() {
       disposed = true

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { observeImeCommits } from '@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client/terminal-ime.ts'
@@ -12,7 +12,6 @@ import { limits } from './protocol.js'
 export function Screen({ connection, tab, appearance, theme }) {
   const host = useRef(null)
   const live = useRef()
-  const [readOnly, setReadOnly] = useState(false)
   useLayoutEffect(() => {
     const node = host.current
     const term = new Terminal({ scrollback: limits.scrollback, cursorBlink: true, disableStdin: true, minimumContrastRatio: 4.5 })
@@ -29,6 +28,18 @@ export function Screen({ connection, tab, appearance, theme }) {
     const palette = new TerminalTheme(term)
     const ime = observeImeCommits(term, node)
     const cursor = observeTerminalCursor(term, node, () => palette.cursor)
+    let writable = false
+    let pendingFocus
+    // 在 xterm 处理按键之前排入聚焦请求。等回执期间允许输入，尺寸仍等宿主确认后再提交。
+    // 另一台设备接管后，本地输入框可能仍有焦点，下一次操作不会再触发 focus。
+    function focus(event) {
+      if (!document.hasFocus() || document.activeElement !== term.textarea) return
+      if (event.type !== 'focus' && !term.options.disableStdin) return
+      pendingFocus = connection.input({ type: 'focus' })
+      if (pendingFocus) term.options.disableStdin = false
+    }
+    const focusEvents = ['focus', 'pointerdown', 'keydown', 'paste', 'beforeinput']
+    for (const type of focusEvents) node.addEventListener(type, focus, true)
     const input = term.onData(data => {
       if (term.options.disableStdin) return
       // 大段粘贴按字符边界拆分，避免超过单帧字节上限。
@@ -44,7 +55,7 @@ export function Screen({ connection, tab, appearance, theme }) {
     let sizePending = true
     let redrawTimer
     function measure() {
-      if (sizePending || term.options.disableStdin || !node.clientWidth || !node.clientHeight) return
+      if (sizePending || !writable || !node.clientWidth || !node.clientHeight) return
       const size = fit.proposeDimensions()
       if (!size) return
       const cols = Math.min(limits.maxCols, size.cols)
@@ -70,9 +81,16 @@ export function Screen({ connection, tab, appearance, theme }) {
         if (redrawTimer !== undefined) return finishResize(frame.data)
         return term.write(frame.data)
       }
-      if (frame.type === 'ack') return
-      term.options.disableStdin = !frame.writable
-      setReadOnly(!frame.writable && frame.info.state === 'running')
+      if (frame.type === 'ack') {
+        if (frame.sequence === pendingFocus) {
+          pendingFocus = undefined
+          term.options.disableStdin = !writable
+        }
+        return
+      }
+      const gainedControl = frame.writable && !writable
+      writable = frame.writable
+      term.options.disableStdin = !writable && !pendingFocus
       // write 异步解析，resize 却立即生效。用同一个写队列按宿主顺序切换网格，
       // 让旧输出和重连快照按各自的列宽解析，右侧提示符才不会溢到下一行。
       sizePending = true
@@ -83,10 +101,10 @@ export function Screen({ connection, tab, appearance, theme }) {
         if (frame.type === 'snapshot') term.reset()
         term.resize(frame.info.cols, frame.info.rows)
       })
-      if (frame.type === 'snapshot') {
-        finishResize(frame.screen)
-        if (frame.writable && !document.activeElement?.matches('.dgt-title')) term.focus()
-      } else if (frame.writable) {
+      // 快照始终只读。等取得控制权的 state 排在快照之后再量尺寸，避免重复提交。
+      if (frame.type === 'snapshot') term.write(frame.screen)
+      else if (gainedControl) finishResize('')
+      else if (writable) {
         // state 只确认 PTY 尺寸。过早再次缩窄会让宿主把几次重绘按最后的列宽解析。
         // 等首批输出，像 sleep 这样不响应 SIGWINCH 的程序最多等 150 ms。
         redrawTimer = setTimeout(() => finishResize(''), 150)
@@ -94,6 +112,7 @@ export function Screen({ connection, tab, appearance, theme }) {
     })
     return () => {
       live.current = null
+      for (const type of focusEvents) node.removeEventListener(type, focus, true)
       clearTimeout(redrawTimer)
       detach()
       observer.disconnect()
@@ -114,8 +133,5 @@ export function Screen({ connection, tab, appearance, theme }) {
     palette.update(style.backgroundColor, style.color, appearance?.ansi)
     measure()
   }, [appearance, theme, connection, tab.id])
-  return <>
-    {readOnly && <div className={css.status}>此终端正在其他窗口中使用 <button onClick={connection.attach}>接管输入</button></div>}
-    <div ref={host} className={css.screen} data-global-screen="" style={{ backgroundColor: appearance?.background, color: appearance?.foreground }} />
-  </>
+  return <div ref={host} className={css.screen} data-global-screen="" style={{ backgroundColor: appearance?.background, color: appearance?.foreground }} />
 }

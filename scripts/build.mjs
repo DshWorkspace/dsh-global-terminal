@@ -17,10 +17,15 @@ await writeFile(theme, await readFile(join(sidebar, 'terminal-theme.ts')))
 execFileSync('git', ['apply', '--no-index', '-p4', '--directory=.runtime', '--include=.runtime/src/client/terminal-theme.ts',
   join(sync, 'patches/dsh-terminal-profile.patch')])
 
+// 仅为全局终端分离订阅和输入权，保留 DSH 的快照、输入排序和背压处理。
+const controller = '@deepseek-ai/dsh-api-terminal-controller/src'
+await cp(join('node_modules', controller), '.runtime/controller', { recursive: true })
+execFileSync('git', ['apply', '--no-index', '--directory=.runtime/controller', 'patches/terminal-focus.patch'])
+
 await build({
   entryPoints: ['src/host.js'], outfile: 'dist/host.js', bundle: true, format: 'esm', platform: 'node',
   external: Object.keys(pkg.dependencies),
-  alias: { 'dsh-terminal-sync/windows-terminal': join(sync, 'src/windows-terminal.js') },
+  alias: { [controller]: resolve('.runtime/controller'), 'dsh-terminal-sync/windows-terminal': join(sync, 'src/windows-terminal.js') },
   nodePaths: [resolve('node_modules')],
 })
 const client = await build({

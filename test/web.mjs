@@ -103,8 +103,65 @@ async function command(text) {
   await page.keyboard.insertText(text)
   await page.keyboard.press('Enter')
 }
-async function output(pattern) {
-  await page.waitForFunction(source => new RegExp(source).test(document.querySelector('[data-global-screen] .xterm-rows')?.textContent), pattern.source)
+async function output(pattern, target = page) {
+  await target.waitForFunction(source => new RegExp(source).test(document.querySelector('[data-global-screen] .xterm-rows')?.textContent), pattern.source)
+}
+
+async function checkWindowFocus(other, pid) {
+  const keyboard = '[data-global-screen] textarea'
+  const grid = '[data-global-screen] .xterm-screen'
+  const wide = await page.locator(grid).evaluate(node => node.clientWidth)
+  const passive = async () => {
+    await output(/val=177/, other)
+    assert(await other.locator(keyboard).evaluate(node => node.readOnly))
+    assert(!await page.locator(keyboard).evaluate(node => node.readOnly))
+    assert.equal(await other.getByRole('button', { name: '接管输入' }).count(), 0)
+  }
+  // 只断开第二个页面的终端连接，保留 DSH 会话和另一个窗口的连接。
+  await other.addInitScript(path => {
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args)
+        if (new URL(this.url).pathname === path) window.terminalSocket = this
+      }
+    }
+  }, route)
+  await other.setViewportSize({ width: 1000, height: 940 })
+  await other.goto(page.url())
+  await passive()
+  await page.bringToFront()
+  await other.reload()
+  await passive()
+  await other.evaluate(() => window.terminalSocket.close())
+  await other.locator(keyboard).waitFor({ state: 'detached' })
+  await passive()
+  await command('echo "kept=$$"')
+  await output(new RegExp('kept=' + pid), other)
+  assert.equal(await page.locator(grid).evaluate(node => node.clientWidth), wide)
+
+  await other.bringToFront()
+  // 聚焦和整条命令在宿主恢复前送出，确保首个按键不依赖接管回执。
+  host.kill('SIGSTOP')
+  try {
+    await other.locator(grid).click()
+    await other.keyboard.press('e')
+    await other.keyboard.insertText('cho "narrow=$$"')
+    await other.keyboard.press('Enter')
+  } finally {
+    host.kill('SIGCONT')
+  }
+  await output(new RegExp('narrow=' + pid), other)
+  await other.waitForFunction(([grid, wide]) => document.querySelector(grid).clientWidth < wide - 200, [grid, wide])
+  await page.locator(keyboard + '[readonly]').waitFor({ state: 'attached' })
+  await page.bringToFront()
+  await output(new RegExp('narrow=' + pid))
+  await page.keyboard.press('e')
+  await page.keyboard.insertText('cho "owner=$$"')
+  await page.keyboard.press('Enter')
+  await output(new RegExp('owner=' + pid))
+  await page.waitForFunction(([grid, wide]) => document.querySelector(grid).clientWidth === wide, [grid, wide])
+  await other.locator(keyboard + '[readonly]').waitFor({ state: 'attached' })
+  console.log('后台加载、刷新和重连不抢占，双窗口聚焦切换、首键和尺寸跟随通过')
 }
 
 async function checkSidebarResize() {
@@ -433,8 +490,8 @@ try {
   other.setDefaultTimeout(12000)
   await rename(active, 'alpha', '跨窗口名称')
   await panel.getByRole('tab', { name: /跨窗口名称/ }).waitFor()
-  await other.goto(page.url())
-  await other.waitForFunction(() => document.querySelector('[data-global-screen]')?.textContent.includes('val=177'))
+  await panel.locator('.xterm-screen').click()
+  await checkWindowFocus(other, pid)
   await other.locator('.dgt').getByRole('tab', { name: /跨窗口名称/ }).waitFor()
   // Edge 会节流后台页面的鼠标拖放和动画帧，先把实际操作的窗口切回前台。
   await page.bringToFront()
@@ -443,9 +500,6 @@ try {
   await checkTab(other.locator('.dgt'), 2, '跨窗口名称')
   await tabs.last().dragTo(tabs.first())
   await checkTab(other.locator('.dgt'), 1, '跨窗口名称')
-  await panel.getByRole('button', { name: '接管输入' }).click()
-  await command('echo "owner=$$"')
-  await output(new RegExp('owner=' + pid))
   await other.close()
   await panel.locator('[aria-expanded=true]').click()
   await panel.locator('[aria-expanded=false]').click()
@@ -453,7 +507,7 @@ try {
   assert.equal(await active.textContent(), 'beta')
   await tabs.first().click()
   await output(new RegExp('owner=' + pid))
-  console.log('多窗口共享、接管输入、收起再展开通过')
+  console.log('多窗口共享、收起再展开通过')
   await panel.getByRole('button', { name: '关闭终端 2' }).click()
   await tabs.nth(1).waitFor({ state: 'detached' })
   const address = page.url()

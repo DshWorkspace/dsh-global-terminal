@@ -53,6 +53,7 @@ function TerminalSettings({ layout, showPosition, settings, describe, save, clos
 function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
   const root = useRef()
   const connection = useRef()
+  const focusTarget = useRef()
   const [layout, setLayout] = useState(loadLayout)
   const [online, setOnline] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -71,10 +72,19 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
   const keys = useMemo(() => resolveKeys(settings, layout.keys, describe), [settings, layout.keys, describe, commands, fixed])
   const change = patch => setLayout(previous => ({ ...previous, ...patch }))
 
+  function focusTerminal() {
+    if (document.hasFocus() && !document.activeElement?.matches('.dgt-title')) {
+      root.current.querySelector('.xterm-helper-textarea')?.focus()
+    }
+  }
   // 换边时原先的下拉框或设置按钮可能已卸载，把输入焦点交还当前终端。
+  useLayoutEffect(focusTerminal, [position])
+  // 只兑现当前窗口的展开、新建和选中操作。刷新、重连或其他窗口关闭标签也会挂载屏幕。
   useLayoutEffect(() => {
-    root.current.querySelector('.xterm-helper-textarea')?.focus()
-  }, [position])
+    if (creating || !focusTarget.current) return
+    if (focusTarget.current === selected?.id) focusTerminal()
+    focusTarget.current = undefined
+  }, [creating, selected?.id])
   useEffect(() => {
     try { localStorage.setItem(storeKey, JSON.stringify(layout)) } catch { /* 禁用存储时仍可使用当前窗口。 */ }
   }, [layout])
@@ -92,7 +102,11 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
             return { ...previous, id: message.tabs[0].id }
           })
           break
-        case 'created': setCreating(false); change({ id: message.id }); break
+        case 'created':
+          focusTarget.current = message.id
+          setCreating(false)
+          change({ id: message.id })
+          break
         case 'preferences': setSettings(message); break
         case 'error': setCreating(false); setError(message.message); break
       }
@@ -118,7 +132,8 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
     setEditing(false)
     setError('')
     change({ id, open: true })
-    if (id === selected?.id) root.current.querySelector('.xterm-helper-textarea')?.focus()
+    if (id === selected?.id) focusTerminal()
+    else focusTarget.current = id
   }
   useEffect(() => {
     function handle(event) {

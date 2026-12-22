@@ -1,0 +1,42 @@
+diff --git a/terminal.ts b/terminal.ts
+--- a/terminal.ts
++++ b/terminal.ts
+@@ -86,2 +86,2 @@
+-   * Attach with exclusive input control; older attachments keep receiving output.
++   * Attach for output only. A focus command takes exclusive input control.
+    * @param input - Gateway-decoded commands; returning its iterator must interrupt pending reads.
+@@ -96,7 +96,5 @@
+     const baseline = await this.enqueue(() => {
+       signal.throwIfAborted()
+-      this.controller = follower
+-      this.broadcastState()
+       const snapshot: TerminalFrame = { type: 'snapshot', sequence: this.sequence, screen: this.serializer.serialize(), info: this.info, writable: this.writable(follower), ...inputWindow === undefined ? {} : { inputWindow } }
+       this.followers.add(follower)
+       return snapshot
+@@ -132,6 +130,7 @@
+         await this.enqueue(async () => {
+           signal.throwIfAborted()
+-          this.requireController(follower)
++          this.requireController(follower, command.type === 'focus')
++          if (command.type === 'focus') return
+           switch (command.type) {
+             case 'write':
+               if (Buffer.byteLength(command.data, 'utf8') > limits.maxInputBytes) throw new Error('Terminal input exceeds the configured limit')
+@@ -392,4 +391,8 @@
+-  private requireController(follower: TerminalFollower): void {
++  private requireController(follower: TerminalFollower, focus: boolean): void {
+     if (this.exited || this.closing !== undefined || this.info.state !== 'running') throw new RemoteError('terminal/control-unavailable', 'Terminal is not running', { reason: 'not-running' })
++    if (focus && follower.active && this.controller !== follower) {
++      this.controller = follower
++      this.broadcastState()
++    }
+     if (this.controller !== follower || !follower.active) throw new RemoteError('terminal/control-unavailable', 'Terminal input is controlled by another attachment', { reason: 'read-only' })
+   }
+diff --git a/types.ts b/types.ts
+--- a/types.ts
++++ b/types.ts
+@@ -128,3 +128,4 @@
+ export type TerminalInput =
++  | { readonly type: 'focus'; readonly sequence: number }
+   | { readonly type: 'write'; readonly sequence: number; readonly data: string; readonly typed?: boolean }
+   | { readonly type: 'resize'; readonly sequence: number; readonly cols: number; readonly rows: number }
