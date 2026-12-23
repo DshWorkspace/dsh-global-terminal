@@ -11,6 +11,7 @@ jobs:
     env:
       DSH_TERMINAL_SYNC: .runtime/dsh-terminal-sync
     outputs:
+      release-notes: ${{ steps.notes.outputs.path }}
       archive: ${{ steps.package.outputs.archive }}
     steps:
       - uses: actions/checkout@v7
@@ -39,6 +40,16 @@ jobs:
           npm pkg set repository.type=git "repository.url=git+$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           npm run package:plugin
           printf 'archive=dsh-global-terminal-%s.tgz\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Validate release notes
+        id: notes
+        if: github.ref_type == 'tag'
+        run: |
+          notes=".github/releases/v${GITHUB_REF_NAME#v}.md"
+          if [[ ! -f "$notes" ]] || ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error::Missing or empty release notes: $notes"
+            exit 1
+          fi
+          printf 'path=%s\n' "$notes" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
           name: dsh-global-terminal
@@ -73,11 +84,18 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/releases
       - uses: actions/download-artifact@v8
         with:
           name: dsh-global-terminal
           path: artifacts
-      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "artifacts/$ARCHIVE"
+      - run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$GITHUB_REF_NAME" --notes-file "$RELEASE_NOTES" "artifacts/$ARCHIVE"
         env:
+          RELEASE_NOTES: ${{ needs.build.outputs.release-notes }}
           GH_TOKEN: ${{ github.token }}
           ARCHIVE: ${{ needs.build.outputs.archive }}
