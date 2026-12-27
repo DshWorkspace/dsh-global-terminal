@@ -335,6 +335,32 @@ try {
   await page.getByRole('dialog').getByText('取消', { exact: true }).click()
   await openProject('Alpha')
   const sidebarBox = await sidebar.boundingBox()
+  // 普通输入不必查询弹窗；匹配的快捷键仍需让位给已打开的弹窗。
+  const modalChecks = await page.evaluate(() => {
+    const dialog = document.createElement('dialog')
+    dialog.open = true
+    document.body.append(dialog)
+    const query = document.querySelector
+    let checks = 0
+    document.querySelector = function (...args) {
+      const found = query.apply(this, args)
+      if (found === dialog) checks++
+      return found
+    }
+    try {
+      const press = code => dialog.dispatchEvent(new KeyboardEvent('keydown', {
+        bubbles: true, cancelable: true, code, altKey: code === 'Backquote',
+      }))
+      const typed = press('KeyA')
+      const ordinary = checks
+      const shortcut = press('Backquote')
+      return { typed, ordinary, shortcut, guarded: checks > ordinary }
+    } finally {
+      delete document.querySelector
+      dialog.remove()
+    }
+  })
+  assert.deepEqual(modalChecks, { typed: true, ordinary: 0, shortcut: true, guarded: true })
   await page.keyboard.press('Alt+Backquote')
   await checkTab(panel, 1, 'alpha')
   assert.deepEqual(await sidebar.boundingBox(), sidebarBox)

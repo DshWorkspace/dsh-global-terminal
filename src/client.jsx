@@ -137,10 +137,11 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
   }
   useEffect(() => {
     function handle(event) {
-      if (editing || !online || !settings || event.target.closest?.('.dgt-title')
-        || document.querySelector('[aria-modal="true"]:not([hidden]),dialog[open]')) return
+      if (editing || !online || !settings) return
+      // 捕获阶段也会收到正文输入。先匹配快捷键，避免每次打字都在整页查找弹窗。
       const action = matchKey(event, keys, open, root.current.contains(event.target))
-      if (!action) return
+      if (!action || event.target.closest?.('.dgt-title')
+        || document.querySelector('[aria-modal="true"]:not([hidden]),dialog[open]')) return
       const switching = action === 'prevTab' || action === 'nextTab'
       if (switching && tabs.length < 2) return
       event.preventDefault()
