@@ -53,6 +53,7 @@ function TerminalSettings({ layout, showPosition, settings, describe, save, clos
 
 function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
   const root = useRef()
+  const screen = useRef()
   const connection = useRef()
   const focusTarget = useRef()
   const [layout, setLayout] = useState(loadLayout)
@@ -75,7 +76,7 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
 
   function focusTerminal() {
     if (document.hasFocus() && !document.activeElement?.matches('.dgt-title')) {
-      root.current.querySelector('.xterm-helper-textarea')?.focus()
+      screen.current?.focus({ preventScroll: true })
     }
   }
   // 换边时原先的下拉框或设置按钮可能已卸载，把输入焦点交还当前终端。
@@ -136,11 +137,12 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
     if (id === selected?.id) focusTerminal()
     else focusTarget.current = id
   }
-  useEffect(() => {
+  // 切换屏幕和热更新设置时，首键必须与界面显示的绑定一致。
+  useLayoutEffect(() => {
     function handle(event) {
       if (editing || !online || !settings) return
       // 捕获阶段也会收到正文输入。先匹配快捷键，避免每次打字都在整页查找弹窗。
-      const action = matchKey(event, keys, open, root.current.contains(event.target))
+      const action = matchKey(event, keys, open, event.composedPath().includes(root.current))
       if (!action || event.target.closest?.('.dgt-title')
         || document.querySelector('[aria-modal="true"]:not([hidden]),dialog[open]')) return
       const switching = action === 'prevTab' || action === 'nextTab'
@@ -218,7 +220,7 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
         <div className="dgt-pane">
           {creating && <div className="dgt-empty">正在启动终端…</div>}
           {!selected && online && !creating && <div className="dgt-empty">选择终端类型新建标签</div>}
-          {selected && online && !creating && <Screen key={selected.id} connection={connection.current} tab={selected} appearance={appearance} theme={theme} />}
+          {selected && online && !creating && <Screen key={selected.id} host={screen} connection={connection.current} tab={selected} appearance={appearance} theme={theme} />}
           {selected && selected.state !== 'running' && <div className="dgt-message">终端已退出 · {selected.exitCode ?? '启动失败'}</div>}
         </div>
       </div>

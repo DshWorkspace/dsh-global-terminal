@@ -1,0 +1,10 @@
+@import '@xterm/xterm/css/xterm.css';
+@import '@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client/terminal.module.css';
+
+/* 面板提供当前 profile 的颜色，内部仍由 DSH 的 .screen 负责留白和光标。 */
+:host {
+  display: flex; flex: 1; min-height: 0; min-width: 0;
+  background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary);
+}
+:host .screen { background: inherit; color: inherit; }
+:host .screen .xterm-viewport { background: transparent; }

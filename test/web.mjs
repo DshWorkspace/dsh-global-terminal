@@ -2,31 +2,35 @@ import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import { chromium } from 'playwright-core'
+import { chromium, firefox } from 'playwright-core'
 import WebSocket from 'ws'
 import { route } from '../src/protocol.js'
 import { pathToFileURL } from 'node:url'
 import pkg from '../package.json' with { type: 'json' }
+import { checkTerminals } from './terminals.mjs'
 
 const runtime = resolve('.runtime')
 const home = await mkdtemp(join(runtime, 'web-'))
+process.env.TMPDIR = home
 const dsh = process.env.DSH_BIN ?? 'dsh'
 const tmp = join(home, 'tmp')
 const a = join(home, 'alpha')
 const b = join(home, 'beta')
 const pack = resolve('artifacts', pkg.name + '-' + pkg.version + '.tgz')
+const syncPack = process.env.DSH_TEST_SYNC
 const fixture = join(home, 'settings.json')
 const settings = {
   defaultProfile: '{arch}',
   profiles: { list: [
-    { guid: '{ps}', name: 'PowerShell 7', source: 'Windows.Terminal.PowershellCore' },
-    { guid: '{arch}', name: 'ArchWSL', source: 'Windows.Terminal.Wsl', startingDirectory: b, colorScheme: 'Campbell', background: '#454545' },
+    { guid: '{ps}', name: 'PowerShell 7', source: 'Windows.Terminal.PowershellCore', font: { face: 'PowerShell Fixture' } },
+    { guid: '{arch}', name: 'ArchWSL', source: 'Windows.Terminal.Wsl', startingDirectory: b,
+      font: { face: 'WSL Fixture' }, colorScheme: 'Campbell', background: '#454545' },
   ] },
   actions: [
     { id: 'power', command: { action: 'newTab', index: 0 } },
@@ -35,6 +39,7 @@ const settings = {
   keybindings: [{ keys: 'ctrl+t', id: 'power' }, { keys: 'ctrl+alt+t', id: 'default' }, { keys: 'ctrl+alt+n', id: 'default' }],
 }
 const env = { ...process.env, HOME: home, TMPDIR: tmp, DSH_HOME: home, XDG_DATA_HOME: join(home, '.local'),
+  ZDOTDIR: home, SHELL: '/bin/zsh',
   npm_config_cache: join(runtime, 'npm-cache'), DEEPSEEK_API_KEY: 'local-fixture' }
 const logs = []
 const model = createServer(async (req, res) => {
@@ -87,8 +92,12 @@ async function openProject(name) {
 const screen = () => page.locator('[data-global-screen] .xterm-rows')
 const focused = () => page.locator('[data-global-screen] textarea:focus').waitFor({ state: 'attached' })
 async function reopen() {
+  const previous = await page.locator('[data-global-screen]').elementHandle()
   await page.keyboard.press('Alt+Backquote')
   await page.locator('.dgt [aria-expanded=false]').waitFor()
+  assert(await previous.evaluate(node => !node.isConnected && !node.shadowRoot.childElementCount
+    && !node.shadowRoot.adoptedStyleSheets.length), '收起后应释放屏幕及其样式')
+  await previous.dispose()
   await page.keyboard.press('Alt+Backquote')
   await focused()
 }
@@ -104,7 +113,7 @@ async function command(text) {
   await page.keyboard.press('Enter')
 }
 async function output(pattern, target = page) {
-  await target.waitForFunction(source => new RegExp(source).test(document.querySelector('[data-global-screen] .xterm-rows')?.textContent), pattern.source)
+  await target.locator('[data-global-screen] .xterm-rows').filter({ hasText: pattern }).waitFor()
 }
 
 async function checkWindowFocus(other, pid) {
@@ -152,7 +161,7 @@ async function checkWindowFocus(other, pid) {
     host.kill('SIGCONT')
   }
   await output(new RegExp('narrow=' + pid), other)
-  await other.waitForFunction(([grid, wide]) => document.querySelector(grid).clientWidth < wide - 200, [grid, wide])
+  await other.waitForFunction(wide => document.querySelector('[data-global-screen]').shadowRoot.querySelector('.xterm-screen').clientWidth < wide - 200, wide)
   await page.locator(keyboard + '[readonly]').waitFor({ state: 'attached' })
   await page.bringToFront()
   await output(new RegExp('narrow=' + pid))
@@ -160,7 +169,7 @@ async function checkWindowFocus(other, pid) {
   await page.keyboard.insertText('cho "owner=$$"')
   await page.keyboard.press('Enter')
   await output(new RegExp('owner=' + pid))
-  await page.waitForFunction(([grid, wide]) => document.querySelector(grid).clientWidth === wide, [grid, wide])
+  await page.waitForFunction(wide => document.querySelector('[data-global-screen]').shadowRoot.querySelector('.xterm-screen').clientWidth === wide, wide)
   await other.locator(keyboard + '[readonly]').waitFor({ state: 'attached' })
   console.log('后台加载、刷新和重连不抢占，双窗口聚焦切换、首键和尺寸跟随通过')
 }
@@ -183,24 +192,94 @@ async function checkSidebarResize() {
     host.kill('SIGCONT')
   }
 
-  await page.waitForFunction(length => [...document.querySelectorAll('[data-global-screen] .xterm-rows > div')]
+  await page.waitForFunction(length => [...document.querySelector('[data-global-screen]').shadowRoot.querySelectorAll('.xterm-rows > div')]
     .some(row => /^DgtLeft>\s+DgtRight\s*$/u.test(row.textContent) && row.textContent.length < length - 10), initial.length)
   assert.equal(await prompts().count(), 1, '缩窄后不应留下错行的提示符')
   await page.mouse.move(x, y, { steps: 8 })
   await page.mouse.up()
-  await page.waitForFunction(text => [...document.querySelectorAll('[data-global-screen] .xterm-rows > div')]
+  await page.waitForFunction(text => [...document.querySelector('[data-global-screen]').shadowRoot.querySelectorAll('.xterm-rows > div')]
     .some(row => row.textContent === text), initial)
   await reopen()
   await output(/DgtLeft>\s+DgtRight/)
   assert.equal(await prompts().count(), 1, '宿主恢复的屏幕也应只有一行提示符')
   await command('exit')
+  await status(a, '空闲')
   console.log('连续拖动侧栏、延迟回执和终端快照通过')
+}
+
+async function checkScroll() {
+  const styles = await page.locator('[data-global-screen] .xterm style').elementHandles()
+  const last = screen().getByText('Scroll3000', { exact: true })
+  const start = performance.now()
+  await command("printf 'Scroll%04d\\n' {1..3000}")
+  await last.waitFor()
+  console.log('连续输出 3000 行至末行可见', Math.round(performance.now() - start), 'ms')
+  assert(styles.length > 0)
+  assert.equal(await page.locator('[data-global-screen] .xterm style').count(), styles.length)
+  for (const style of styles) {
+    assert(await style.evaluate(node => node.isConnected))
+    await style.dispose()
+  }
+  await screen().hover({ force: true })
+  await page.mouse.wheel(0, -600)
+  await last.waitFor({ state: 'detached' })
+  await page.mouse.wheel(0, 1200)
+  await last.waitFor()
+  const grid = await page.locator('[data-global-screen] .xterm-screen').elementHandle()
+  const width = await grid.evaluate(node => node.clientWidth)
+  await page.locator('.dgt').evaluate(panel => { panel.style.zoom = '125%' })
+  await page.waitForFunction(([node, width]) => node.clientWidth < width * 0.85, [grid, width])
+  await page.locator('.dgt').evaluate(panel => { panel.style.zoom = '' })
+  await page.waitForFunction(([node, width]) => node.clientWidth === width, [grid, width])
+  await grid.dispose()
+  await last.waitFor()
+}
+
+async function checkInput() {
+  const bottom = page.locator('[data-global-screen]')
+  const input = bottom.locator('textarea:focus')
+  await page.keyboard.press('Control+/')
+  const shortcuts = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+  await shortcuts.waitFor()
+  await page.keyboard.press('Escape')
+  await shortcuts.waitFor({ state: 'hidden' })
+  await focused()
+  // xterm 重绘时会替换光标单元格，在同一帧内取当前节点和样式。
+  await page.waitForFunction(() => {
+    const cursor = document.querySelector('[data-global-screen]').shadowRoot.querySelector('.xterm-cursor')
+    if (!cursor) return false
+    const style = getComputedStyle(cursor)
+    return style.getPropertyValue('--terminal-cursor') && style.animationName === 'terminal-cursor-blink'
+  })
+  await page.keyboard.type("printf 'Ime<%s>\\n' ")
+  // 同时覆盖 xterm 自己处理的组合输入和 keyCode 229 之后才到达的中文提交。
+  await input.evaluate(el => {
+    const composing = { bubbles: true, composed: true, data: '中' }
+    el.dispatchEvent(new CompositionEvent('compositionstart', composing))
+    el.value += '中'
+    el.dispatchEvent(new CompositionEvent('compositionupdate', composing))
+  })
+  await bottom.locator('.composition-view.active').filter({ hasText: '中' }).waitFor()
+  await input.evaluate(async el => {
+    const next = () => new Promise(resolve => setTimeout(resolve, 0))
+    el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, composed: true, data: '中' }))
+    await next()
+    const key = { key: 'Process', keyCode: 229, bubbles: true, composed: true }
+    el.dispatchEvent(new KeyboardEvent('keydown', key))
+    await next()
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, composed: true, inputType: 'insertText', data: '文' }))
+    el.dispatchEvent(new KeyboardEvent('keyup', key))
+    await next()
+  })
+  await page.keyboard.press('Enter')
+  await output(/Ime<中文>/)
+  console.log('DSH 快捷键、光标动画、输入法组合和延迟提交通过')
 }
 
 async function checkPalette() {
   // 同一个 ANSI 色块应跟随程序的 OSC 覆盖，重置后恢复 Windows Terminal 的 Campbell 红色。
   const color = expected => page.waitForFunction(expected =>
-    [...document.querySelectorAll('[data-global-screen] .xterm-rows span')].some(node =>
+    [...document.querySelector('[data-global-screen]').shadowRoot.querySelectorAll('.xterm-rows span')].some(node =>
       node.textContent === 'DgtColor' && getComputedStyle(node).backgroundColor === expected), expected)
   await command("printf '\\033[41mDgtColor\\033[0m\\n'")
   await color('rgb(197, 15, 31)')
@@ -212,7 +291,7 @@ async function checkPalette() {
 }
 
 async function checkClipboard() {
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
+  if (browser.browserType().name() === 'chromium') await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
   await page.evaluate(() => navigator.clipboard.writeText('DgtPaste'))
   // 验证 shell 收到 Ctrl+A 的原始字节，不依赖用户的行编辑键位。
   await command("printf 'Dgt%s\\n' Ready; read -r key; printf 'DgtKey<%d>\\n' \"'$key\"")
@@ -227,6 +306,16 @@ async function checkClipboard() {
   await page.keyboard.press('Control+c')
   const selection = await page.evaluate(() => navigator.clipboard.readText())
   assert.match(selection, /DgtReady[\s\S]*DgtKey<1>/)
+
+  await page.locator('[data-global-screen] .xterm-screen').click()
+  await page.locator('[data-global-screen] .xterm-selection > div').first().waitFor({ state: 'detached' })
+  await page.evaluate(() => navigator.clipboard.writeText(''))
+  assert(await page.evaluate(() => {
+    const target = document.activeElement
+    return target.matches('[data-terminal-input]') && target.dispatchEvent(new Event('dsh-terminal-select-all'))
+  }))
+  await page.keyboard.press('Control+c')
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), selection)
 
   await command("printf 'Dgt%s\\n' Clipboard")
   const line = await screen().locator(':scope > div').filter({ hasText: /^DgtClipboard\s*$/u }).boundingBox()
@@ -248,7 +337,10 @@ async function checkClipboard() {
   await page.locator('[data-global-screen] textarea').evaluate(input => {
     const clipboardData = new DataTransfer()
     clipboardData.setData('text/plain', '_menu')
-    input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData }))
+    // Firefox 会忽略合成 ClipboardEvent 构造参数中的 clipboardData。
+    const event = new ClipboardEvent('paste', { bubbles: true, composed: true })
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData })
+    input.dispatchEvent(event)
   })
   await page.keyboard.insertText("'")
   await page.keyboard.press('Enter')
@@ -316,7 +408,9 @@ async function checkBadges(panel) {
 
 try {
   await Promise.all([tmp, a, b, join(home, 'storages')].map(path => mkdir(path)))
-  await writeFile(join(home, ".zshrc"), "")
+  // 浏览器也使用隔离 HOME，保留系统在用户目录安装的中文字体。
+  await symlink(join(process.env.XDG_DATA_HOME ?? join(process.env.HOME, '.local/share'), 'fonts'), join(home, '.fonts'))
+  await writeFile(join(home, '.zshrc'), '')
   const now = new Date().toISOString()
   const workspaces = Object.fromEntries([['Alpha', a], ['Beta', b], ['WinDrive', '/mnt/c/Windows']].map(([title, path]) =>
     [randomUUID(), { path, title, sessionIds: [], createdAt: now, updatedAt: now }]))
@@ -328,9 +422,16 @@ try {
   model.listen(0, '127.0.0.1')
   await once(model, 'listening')
   env.DEEPSEEK_BASE_URL = 'http://127.0.0.1:' + model.address().port
-  await promisify(execFile)(dsh, ['plugin', '--profile', 'web', 'add', pack, '--store-dir', join(runtime, 'pnpm-store')], { env, timeout: 120000 })
+  const plugins = new Map([[pkg.name, pack]])
+  if (syncPack) plugins.set('dsh-terminal-sync', resolve(syncPack))
+  // DSH 按 ctime 热重载客户端。并行测试共用 pnpm 缓存时，其他安装增删硬链接也会改变 ctime。
+  for (const archive of plugins.values()) {
+    await promisify(execFile)(dsh, ['plugin', '--profile', 'web', 'add', archive,
+      '--package-import-method', 'copy', '--store-dir', join(runtime, 'pnpm-store')], { env, timeout: 120000 })
+  }
   await writeFile(fixture, JSON.stringify(settings))
-  await writeFile(join(home, 'profiles/web/cordis.patch.yml'), '- id: dsh-global-terminal\n  config:\n    settingsPath: ' + JSON.stringify(fixture) + '\n')
+  await writeFile(join(home, 'profiles/web/cordis.patch.yml'), [...plugins.keys()].map(id =>
+    '- id: ' + id + '\n  config:\n    settingsPath: ' + JSON.stringify(fixture) + '\n').join(''))
   const url = await start()
   const origin = new URL(url).origin
   const anonymous = new WebSocket(origin.replace('http:', 'ws:') + route, { origin })
@@ -342,7 +443,11 @@ try {
     const { startWindowsEdge } = await import(pathToFileURL(join(sync, 'test/windows-edge.mjs')))
     edge = await startWindowsEdge(process.env.DSH_TEST_EDGE, join(tmp, 'edge'))
   }
-  browser = edge?.browser ?? await chromium.launch({ executablePath: process.env.CHROMIUM_BIN, env: { ...process.env, TMPDIR: runtime } })
+  browser = edge?.browser ?? await (process.env.FIREFOX_BIN ? firefox : chromium).launch({
+    firefoxUserPrefs: { 'dom.events.testing.asyncClipboard': true },
+    executablePath: process.env.FIREFOX_BIN || process.env.CHROMIUM_BIN, env,
+  })
+  console.log(browser.browserType().name(), browser.version(), [...plugins.keys()].join(' + '))
   const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1450, height: 940 } })
   page = await context.newPage()
   page.setDefaultTimeout(11000)
@@ -397,6 +502,10 @@ try {
   const expanded = await panel.boundingBox()
   assert(expanded.x >= sidebarBox.x + sidebarBox.width && expanded.width === main.width)
   assert.equal(expanded.y + expanded.height, main.y + main.height)
+  await checkScroll()
+  await checkTerminals(page, Boolean(syncPack))
+  await checkInput()
+  assert.match(await screen().evaluate(rows => getComputedStyle(rows).fontFamily), /^"WSL Fixture",/)
   await checkSidebarResize()
   await command('export PROBE=177; echo "PID=$$ val=$PROBE"; pwd')
   await output(/PID=\d+ val=177/)
@@ -438,7 +547,8 @@ try {
   await page.keyboard.press('Alt+1')
   await checkTab(panel, 3, 'beta')
   await status('\\beta', '空闲')
-  await context.grantPermissions(['clipboard-write'], { origin })
+  assert.match(await screen().evaluate(rows => getComputedStyle(rows).fontFamily), /^"PowerShell Fixture",/)
+  if (browser.browserType().name() === 'chromium') await context.grantPermissions(['clipboard-write'], { origin })
   await page.evaluate(() => navigator.clipboard.writeText('DgtPowerShellPaste'))
   await context.clearPermissions()
   await page.keyboard.press('Control+v')
@@ -614,6 +724,7 @@ try {
   console.error(logs.slice(-28).join('\n').slice(-3800))
   if (page && !page.isClosed()) {
     console.error((await page.locator('body').innerText()).slice(-1000))
+    console.error((await screen().allTextContents()).join('').slice(-1000))
     await page.screenshot({ path: join(runtime, 'failure.png') }).catch(reason => console.error(reason.message))
   }
   throw error

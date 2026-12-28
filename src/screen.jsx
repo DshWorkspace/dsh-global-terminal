@@ -3,25 +3,38 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { observeImeCommits } from '@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client/terminal-ime.ts'
 import { observeTerminalCursor } from '@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client/terminal-cursor.ts'
-import css from '@deepseek-ai/dsh-client-ui-sidebar-terminal/src/client/terminal.module.css'
+import screenStyles from 'screen-styles'
 import { TerminalTheme } from 'terminal-theme'
-import '@xterm/xterm/css/xterm.css'
 import { limits } from './protocol.js'
 
+// 只解析一次静态样式。xterm 会把与实例绑定的尺寸、主题和动画写入自己的屏幕。
+const styles = new CSSStyleSheet()
+styles.replaceSync(screenStyles)
+
 /** 屏幕挂载只请求当前进程的快照，标签切换不创建 shell。 */
-export function Screen({ connection, tab, appearance, theme }) {
-  const host = useRef(null)
+export function Screen({ host, connection, tab, appearance, theme }) {
   const live = useRef()
   useLayoutEffect(() => {
-    const node = host.current
+    const container = host.current
+    // DSH 关闭弹窗时会把焦点还给之前的 document.activeElement，即这里的宿主元素。
+    const shadow = container.shadowRoot ?? container.attachShadow({ mode: 'open', delegatesFocus: true })
+    shadow.adoptedStyleSheets = [styles]
+    // FitAddon 需要可测量的父元素，IME 和光标观察也只访问这个屏幕。
+    const node = document.createElement('div')
+    node.className = 'screen'
+    shadow.append(node)
     const term = new Terminal({ scrollback: limits.scrollback, cursorBlink: true, disableStdin: true, minimumContrastRatio: 4.5 })
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(node)
-    // 沿用 DSH 侧栏终端的全选事件，只操作本地选区，保留前台程序的 Ctrl+A。
+    // 桌面端既可能取 document.activeElement，也可能深入开放的 shadow root。
+    // 仅在事件的原始目标处理一次全选，保留前台程序的 Ctrl+A。
     const keyboard = term.textarea
-    const selectAll = () => term.selectAll()
+    const selectAll = event => {
+      if (event.composedPath()[0] === event.currentTarget) term.selectAll()
+    }
     keyboard.setAttribute('data-terminal-input', '')
+    container.addEventListener('dsh-terminal-select-all', selectAll)
     keyboard.addEventListener('dsh-terminal-select-all', selectAll)
     // 让浏览器触发 xterm 原生的 copy/paste，避免先把 ^V 或 ^C 发给 shell。
     // shell 对粘贴内容的高亮不属于终端选区，此时 Ctrl+C 仍用于中断。
@@ -38,7 +51,7 @@ export function Screen({ connection, tab, appearance, theme }) {
     // 在 xterm 处理按键之前排入聚焦请求。等回执期间允许输入，尺寸仍等宿主确认后再提交。
     // 另一台设备接管后，本地输入框可能仍有焦点，下一次操作不会再触发 focus。
     function focus(event) {
-      if (!document.hasFocus() || document.activeElement !== term.textarea) return
+      if (!document.hasFocus() || shadow.activeElement !== keyboard) return
       if (event.type !== 'focus' && !term.options.disableStdin) return
       pendingFocus = connection.input({ type: 'focus' })
       if (pendingFocus) term.options.disableStdin = false
@@ -117,14 +130,17 @@ export function Screen({ connection, tab, appearance, theme }) {
     })
     return () => {
       live.current = null
+      container.removeEventListener('dsh-terminal-select-all', selectAll)
       keyboard.removeEventListener('dsh-terminal-select-all', selectAll)
       for (const type of focusEvents) node.removeEventListener(type, focus, true)
       clearTimeout(redrawTimer)
       detach()
       observer.disconnect()
       for (const item of [input, cursor, ime, palette, term]) item.dispose()
+      node.remove()
+      shadow.adoptedStyleSheets = []
     }
-  }, [connection, tab.id])
+  }, [host, connection, tab.id])
 
   useLayoutEffect(() => {
     live.current.term.textarea.setAttribute('aria-label', tab.title)
@@ -139,5 +155,5 @@ export function Screen({ connection, tab, appearance, theme }) {
     palette.update(style.backgroundColor, style.color, appearance?.ansi)
     measure()
   }, [appearance, theme, connection, tab.id])
-  return <div ref={host} className={css.screen} data-global-screen="" style={{ backgroundColor: appearance?.background, color: appearance?.foreground }} />
+  return <div ref={host} data-global-screen="" data-terminal-input="" style={{ backgroundColor: appearance?.background, color: appearance?.foreground }} />
 }

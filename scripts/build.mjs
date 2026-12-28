@@ -28,10 +28,15 @@ await build({
   alias: { [controller]: resolve('.runtime/controller'), 'dsh-terminal-sync/windows-terminal': join(sync, 'src/windows-terminal.js') },
   nodePaths: [resolve('node_modules')],
 })
+// 在独立样式表内保留 DSH 的 .screen 和光标动画名，不将 xterm 规则注册到整页。
+await build({
+  entryPoints: ['src/screen.css'], outfile: '.runtime/screen.txt', bundle: true,
+  loader: { '.module.css': 'global-css' },
+})
 const client = await build({
   entryPoints: ['src/client.jsx'], outfile: 'dist/client.js', bundle: true, format: 'cjs',
   platform: 'browser', jsx: 'automatic', write: false, external: pkg.dsh.client.external,
-  alias: { 'terminal-theme': resolve(theme) },
+  alias: { 'terminal-theme': resolve(theme), 'screen-styles': resolve('.runtime/screen.txt') },
   banner: { js: `window.__ModuleLoader__.load({id:${JSON.stringify(pkg.name)},factory:(require)=>{const module={exports:{}};` },
   footer: { js: 'return module.exports;}' },
 })

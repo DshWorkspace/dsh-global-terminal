@@ -55,7 +55,6 @@
 .dgt-close > * { grid-area: 1 / 1; }
 .dgt-close svg, .dgt-item:is(:hover, :focus-within) .dgt-close span { visibility: hidden; }
 .dgt-item:is(:hover, :focus-within) .dgt-close svg { visibility: visible; }
-.dgt-pane .xterm-viewport { background: transparent; }
 .dgt-empty { margin: auto; color: var(--dsw-alias-label-secondary); }
 .dgt-settings { display: grid; gap: 10px; max-height: 56dvh; overflow: auto; font-size: 13px; }
 .dgt-settings label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
