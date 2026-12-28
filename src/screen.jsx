@@ -18,6 +18,11 @@ export function Screen({ connection, tab, appearance, theme }) {
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(node)
+    // 沿用 DSH 侧栏终端的全选事件，只操作本地选区，保留前台程序的 Ctrl+A。
+    const keyboard = term.textarea
+    const selectAll = () => term.selectAll()
+    keyboard.setAttribute('data-terminal-input', '')
+    keyboard.addEventListener('dsh-terminal-select-all', selectAll)
     // 让浏览器触发 xterm 原生的 copy/paste，避免先把 ^V 或 ^C 发给 shell。
     // shell 对粘贴内容的高亮不属于终端选区，此时 Ctrl+C 仍用于中断。
     term.attachCustomKeyEventHandler(event => {
@@ -112,6 +117,7 @@ export function Screen({ connection, tab, appearance, theme }) {
     })
     return () => {
       live.current = null
+      keyboard.removeEventListener('dsh-terminal-select-all', selectAll)
       for (const type of focusEvents) node.removeEventListener(type, focus, true)
       clearTimeout(redrawTimer)
       detach()

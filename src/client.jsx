@@ -5,6 +5,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { connect } from './connection.js'
 import { defaultKeys, matchKey, resolveKeys } from './keys.js'
+import { currentProject } from './project.js'
 import { Screen } from './screen.jsx'
 import { ShellIcon, Tabs } from './tabs.jsx'
 import './panel.css'
@@ -223,14 +224,6 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
       </div>
     </>}
   </section>
-}
-
-/** 仅在展开或新建时读取当前项目，浏览历史或切换工作区不会影响既有 shell。 */
-function currentProject(ctx) {
-  const { ids, byId } = ctx.sessions.list.getSnapshot()
-  const id = ids.find(id => byId[id]?.retainedBy?.mainView > 0)
-  if (id === undefined) return
-  return ctx.workspaces.list.getSnapshot().items.find(workspace => workspace.sessionIds.includes(id))?.path ?? byId[id]?.cwd
 }
 
 /** 从常驻插槽挂到 main 的 flex 容器，切换会话时保留面板，不占用横跨侧栏的 shell.bottom。 */

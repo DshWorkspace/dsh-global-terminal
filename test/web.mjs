@@ -26,7 +26,7 @@ const settings = {
   defaultProfile: '{arch}',
   profiles: { list: [
     { guid: '{ps}', name: 'PowerShell 7', source: 'Windows.Terminal.PowershellCore' },
-    { guid: '{arch}', name: 'ArchWSL', source: 'Windows.Terminal.Wsl', startingDirectory: b, background: '#454545' },
+    { guid: '{arch}', name: 'ArchWSL', source: 'Windows.Terminal.Wsl', startingDirectory: b, colorScheme: 'Campbell', background: '#454545' },
   ] },
   actions: [
     { id: 'power', command: { action: 'newTab', index: 0 } },
@@ -112,7 +112,8 @@ async function checkWindowFocus(other, pid) {
   const grid = '[data-global-screen] .xterm-screen'
   const wide = await page.locator(grid).evaluate(node => node.clientWidth)
   const passive = async () => {
-    await output(/val=177/, other)
+    // xterm 只渲染可见行，用刷新后最近的命令确认进程和变量都在。
+    await output(new RegExp('resumed=' + pid + ':177'), other)
     assert(await other.locator(keyboard).evaluate(node => node.readOnly))
     assert(!await page.locator(keyboard).evaluate(node => node.readOnly))
     assert.equal(await other.getByRole('button', { name: '接管输入' }).count(), 0)
@@ -196,9 +197,37 @@ async function checkSidebarResize() {
   console.log('连续拖动侧栏、延迟回执和终端快照通过')
 }
 
+async function checkPalette() {
+  // 同一个 ANSI 色块应跟随程序的 OSC 覆盖，重置后恢复 Windows Terminal 的 Campbell 红色。
+  const color = expected => page.waitForFunction(expected =>
+    [...document.querySelectorAll('[data-global-screen] .xterm-rows span')].some(node =>
+      node.textContent === 'DgtColor' && getComputedStyle(node).backgroundColor === expected), expected)
+  await command("printf '\\033[41mDgtColor\\033[0m\\n'")
+  await color('rgb(197, 15, 31)')
+  await command("printf '\\033]4;1;#234567\\007'")
+  await color('rgb(35, 69, 103)')
+  await command("printf '\\033]104;1\\007'")
+  await color('rgb(197, 15, 31)')
+  console.log('Windows Terminal 的 ANSI 配色、OSC 覆盖和重置通过')
+}
+
 async function checkClipboard() {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
   await page.evaluate(() => navigator.clipboard.writeText('DgtPaste'))
+  // 验证 shell 收到 Ctrl+A 的原始字节，不依赖用户的行编辑键位。
+  await command("printf 'Dgt%s\\n' Ready; read -r key; printf 'DgtKey<%d>\\n' \"'$key\"")
+  await output(/DgtReady/)
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Enter')
+  await output(/DgtKey<1>/)
+  // 按 DSH 终端约定把全选事件发给输入框，复制应同时包含命令前后的两行输出。
+  const keyboard = page.locator('[data-global-screen] textarea:focus')
+  assert(await keyboard.evaluate(input => input.matches('[data-terminal-input]')))
+  await keyboard.dispatchEvent('dsh-terminal-select-all', { bubbles: false })
+  await page.keyboard.press('Control+c')
+  const selection = await page.evaluate(() => navigator.clipboard.readText())
+  assert.match(selection, /DgtReady[\s\S]*DgtKey<1>/)
+
   await command("printf 'Dgt%s\\n' Clipboard")
   const line = await screen().locator(':scope > div').filter({ hasText: /^DgtClipboard\s*$/u }).boundingBox()
   // 保留一段尚未提交的输入，确认复制没有同时向 shell 发送中断。
@@ -225,7 +254,7 @@ async function checkClipboard() {
   await page.keyboard.press('Enter')
   await output(/paste<DgtClipboard_menu>/)
   assert(await rows.evaluate(node => node.isConnected), '取消粘贴行不应重载终端')
-  console.log('选区复制、连续粘贴和无选区取消输入通过')
+  console.log('Ctrl+A 透传、终端全选、选区复制、连续粘贴和无选区取消输入通过')
 }
 
 async function rename(tab, initial, value, key = 'Enter') {
@@ -374,6 +403,7 @@ try {
   const pid = /PID=(\d+) val=177/u.exec(await screen().textContent())[1]
   assert((await screen().textContent()).includes(a), '未在 Alpha 目录启动 WSL')
   console.log('WSL 已启动，PID', pid)
+  await checkPalette()
   await checkClipboard()
   await command('sleep 3 && echo "done=$$"')
   await panel.getByRole('tab', { name: /sleep 3 && echo "done=\$\$"/ }).waitFor()
@@ -489,7 +519,7 @@ try {
     }
   }
   await page.keyboard.press('Alt+ArrowLeft')
-  await output(/val=177/)
+  await output(new RegExp('done=' + pid))
   await command('sleep 2; echo "after=$$:$PROBE"')
   await page.reload()
   await output(new RegExp('after=' + pid + ':177'))
@@ -500,7 +530,10 @@ try {
   settings.profiles.list[1].background = '#112233'
   settings.keybindings.push({ keys: 'alt+q', id: 'default' })
   await writeFile(fixture, JSON.stringify(settings))
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-global-screen]')).backgroundColor === 'rgb(17, 34, 51)')
+  await page.waitForFunction(() => {
+    const node = document.querySelector('[data-global-screen]')
+    return node && getComputedStyle(node).backgroundColor === 'rgb(17, 34, 51)'
+  })
   await page.keyboard.press('Alt+q')
   await checkTab(panel, 3, 'beta')
   await command('echo "hot=$$"')

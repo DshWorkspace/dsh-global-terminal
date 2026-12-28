@@ -1,6 +1,29 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { directoryName, projectTab } from '../src/directories.js'
+import { currentProject } from '../src/project.js'
+
+test('展开时优先读取当前工作区最新的主目录，旧宿主和未分组会话保留原目录来源', () => {
+  const session = { retainedBy: { mainView: 1 }, cwd: '/session' }
+  const workspace = { sessionIds: ['current'], path: '/original' }
+  const ctx = {
+    sessions: { list: { getSnapshot: () => ({ ids: ['current'], byId: { current: session } }) } },
+    workspaces: { list: { getSnapshot: () => ({ items: [workspace] }) } },
+  }
+  assert.equal(currentProject(ctx), '/original')
+  workspace.defaultEnvironmentId = 'selected'
+  const environments = [{ environmentId: 'other', resources: [{ kind: 'dir', path: '/other' }] }]
+  ctx.workspaces.environments = { getSnapshot: () => environments }
+  assert.equal(currentProject(ctx), '/original')
+  environments.push({ environmentId: 'selected', resources: [
+    { kind: 'dir', path: '/updated' }, { kind: 'dir', path: '/original' },
+  ] })
+  assert.equal(currentProject(ctx), '/updated')
+  workspace.sessionIds = []
+  assert.equal(currentProject(ctx), '/session')
+  session.retainedBy.mainView = 0
+  assert.equal(currentProject(ctx), undefined)
+})
 
 function tab(id, cwd, activity = 'idle') {
   return { id, cwd, activity, state: 'running' }

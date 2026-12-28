@@ -8,6 +8,6 @@
 - 默认用 `Alt+1` 新建 PowerShell，`Alt+2` 新建 WSL。终端聚焦时，`Alt+←/↑` 切到上一个标签，`Alt+→/↓` 切到下一个。
 - 只读同步 Windows Terminal 的字体、配色和新建、切换标签的快捷键。浏览器保留键可能无法使用。
 
-已在 WSL 中的 DSH Web **0.3.0-rc.2** 和 Windows Edge 验证。
+适用于 WSL 中的 DSH Web **0.3.x** 和 **0.4.x**。已用 Chromium 验证 **0.3.0-rc.2** 和 **0.4.0-rc.1**，另在 **0.3.0-rc.2** 上验证过 Windows Edge。
 
 [安装与使用](manual/安装指南.md)
