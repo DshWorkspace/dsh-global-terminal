@@ -1,7 +1,33 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { directoryName, projectTab } from '../src/directories.js'
-import { currentProject } from '../src/project.js'
+import { currentProject, watchSession } from '../src/project.js'
+
+test('区分首次恢复与后续切换，只跟随交接后的最终主视图，忽略重复和卸载后的通知', async () => {
+  let notify
+  const snapshot = { ids: ['A', 'B'], byId: {
+    A: { retainedBy: {} }, B: { retainedBy: {} },
+  } }
+  const list = { getSnapshot: () => snapshot, subscribe(fn) { notify = fn; return () => { notify = undefined } } }
+  const visited = []
+  const stop = watchSession({ sessions: { list } }, (id, initial) => visited.push([id, initial]))
+  snapshot.byId.A.retainedBy.mainView = 1
+  notify()
+  await Promise.resolve()
+  snapshot.byId.A.retainedBy.mainView = 0
+  notify()
+  snapshot.byId.B.retainedBy.mainView = 1
+  notify()
+  await Promise.resolve()
+  notify()
+  await Promise.resolve()
+  snapshot.byId.A.retainedBy.mainView = 1
+  notify()
+  stop()
+  await Promise.resolve()
+  assert.deepEqual(visited, [['A', true], ['B', false]])
+  assert.equal(notify, undefined)
+})
 
 test('展开时优先读取当前工作区最新的主目录，旧宿主和未分组会话保留原目录来源', () => {
   const session = { retainedBy: { mainView: 1 }, cwd: '/session' }
@@ -44,17 +70,18 @@ test('优先空闲，同级保留当前标签，其余按标签顺序', () => {
   const second = tab(3, '/app')
   const busy = tab(4, '/app', 'busy')
   const tabs = [unknown, first, second, busy]
-  assert.equal(projectTab(tabs, '/app', 1), first)
-  assert.equal(projectTab(tabs, '/app', 3), second)
-  assert.equal(projectTab(tabs, '/app/', 4), first)
-  assert.equal(projectTab([busy, unknown], '/app', 4), unknown)
+  assert.deepEqual(projectTab(tabs, '/app', 1), { id: first.id })
+  assert.deepEqual(projectTab(tabs, '/app', 3), { id: second.id })
+  assert.deepEqual(projectTab(tabs, '/app/', 4), { id: first.id })
+  assert.deepEqual(projectTab([busy, unknown], '/app', 4), { id: unknown.id })
 })
 
 test('全部忙时保留其他项目的选中项，无匹配才新建，无项目恢复选中项', () => {
   const selected = tab(1, '/app-test')
   const busy = tab(2, '/app', 'busy')
-  assert.equal(projectTab([busy, selected], '/app', 1), selected)
-  assert.equal(projectTab([busy, selected], undefined, 1), selected)
+  assert.deepEqual(projectTab([busy, selected], '/app', 1), { id: selected.id, fallback: true })
+  assert.deepEqual(projectTab([busy, selected], '/app', 2), { id: busy.id, fallback: true })
+  assert.deepEqual(projectTab([busy, selected], undefined, 1), { id: selected.id, fallback: true })
   assert.equal(projectTab([selected, { ...busy, state: 'exited' }], '/app', 1), undefined)
   assert.equal(projectTab([], undefined), undefined)
 })
@@ -63,9 +90,9 @@ test('匹配 Windows 盘符、挂载目录和本机 WSL 共享，按目录边界
   const windows = tab(1, 'C:\\Work\\项目\\src')
   const linux = tab(2, '\\\\wsl.localhost\\Arch\\home\\App\\子目录')
   const tabs = [windows, linux]
-  assert.equal(projectTab(tabs, '/mnt/c/work/项目/', 2), windows)
+  assert.equal(projectTab(tabs, '/mnt/c/work/项目/', 2)?.id, windows.id)
   assert.equal(projectTab([tab(3, '/mnt/d/work')], 'D:/Work', 1)?.id, 3)
-  assert.equal(projectTab(tabs, '/home/App', 1, 'Arch'), linux)
+  assert.equal(projectTab(tabs, '/home/App', 1, 'Arch')?.id, linux.id)
   assert.equal(projectTab([tab(4, '/home/App')], '\\\\wsl$\\arch\\home\\App', 1, 'Arch')?.id, 4)
   for (const root of ['/home/app', '/home/Ap', '/mnt/c/work/项', '/mnt/c/work/项目/src2']) {
     assert.equal(projectTab(tabs, root, 1, 'Arch'), undefined)

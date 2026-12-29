@@ -42,10 +42,11 @@ export function projectPath(path, distro) {
   return projectKind(local) === 'pwsh' ? local.toLowerCase() : local
 }
 
-/** 只有没有匹配项时才新建。全部忙时保持原选择，不把焦点转到另一个正在工作的进程。 */
+/** 未命中返回空值，是否新建由调用方决定。保留原标签不等于匹配成功，不能据此建立会话关联。 */
 export function projectTab(tabs, project, id, distro) {
   const current = tabs.find(tab => tab.id === id) ?? tabs[0]
-  if (!project) return current
+  const fallback = current && { id: current.id, fallback: true }
+  if (!project) return fallback
   const root = projectPath(project, distro)
   const prefix = root === '/' ? root : root + '/'
   const matches = tabs.filter(tab => {
@@ -55,11 +56,11 @@ export function projectTab(tabs, project, id, distro) {
   })
   if (!matches.length) return
   for (const activity of ['idle', 'unknown']) {
-    if (current.activity === activity && matches.includes(current)) return current
+    if (current.activity === activity && matches.includes(current)) return { id: current.id }
     const candidate = matches.find(tab => tab.activity === activity)
-    if (candidate) return candidate
+    if (candidate) return { id: candidate.id }
   }
-  return current
+  return fallback
 }
 
 async function directory(path) {

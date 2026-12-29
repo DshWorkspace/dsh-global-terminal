@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Button, Modal, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular,
@@ -6,7 +6,8 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { connect } from './connection.js'
 import { defaultKeys, matchKey, resolveKeys } from './keys.js'
-import { currentProject } from './project.js'
+import { currentProject, mainSession, watchSession } from './project.js'
+import { sessionTabs } from './follow.js'
 import { Screen } from './screen.jsx'
 import { ShellIcon, Tabs } from './tabs.jsx'
 import { NewTerminalMenu, useMobileViewport, usePowerline } from './mobile.jsx'
@@ -53,11 +54,12 @@ function TerminalSettings({ layout, showPosition, settings, describe, save, clos
   </Modal>
 }
 
-function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, project, provideDirectory }) {
+function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, session, watch, project, provideDirectory }) {
   const root = useRef()
   const screen = useRef()
   const connection = useRef()
   const focusTarget = useRef()
+  const [follow] = useState(sessionTabs)
   const [layout, setLayout] = useState(loadLayout)
   const [online, setOnline] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -93,48 +95,80 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, p
     if (creating || !focusTarget.current) return
     if (focusTarget.current === selected?.id) focusTerminal()
     focusTarget.current = undefined
-  }, [creating, selected?.id])
+  }, [open, creating, selected?.id])
   useEffect(() => {
     try { localStorage.setItem(storeKey, JSON.stringify(layout)) } catch { /* 禁用存储时仍可使用当前窗口。 */ }
   }, [layout])
   useEffect(() => {
+    let firstRoster = true
     const socket = connect(message => {
       switch (message.type) {
         case 'connected': setOnline(true); setError(''); break
-        case 'offline': setOnline(false); setCreating(false); break
-        case 'roster':
+        case 'offline': follow.disconnect(); setOnline(false); setCreating(false); break
+        case 'roster': {
+          follow.reconcile(message.tabs)
+          // 会话与终端列表到达顺序不固定。首次恢复优先使用本页记录，重连保留原选择。
+          const saved = firstRoster && layout.open && follow.restore(session())
+          firstRoster = false
           setTabs(message.tabs)
           if (!message.tabs.length) setMaximized(false)
           // 关闭选中项后固定回退标签的 ID，后续拖动排序不会改变当前终端。
           setLayout(previous => {
             if (!message.tabs.length) return { ...previous, id: undefined, open: false }
+            if (saved) return { ...previous, id: saved }
             if (message.tabs.some(tab => tab.id === previous.id)) return previous
             return { ...previous, id: message.tabs[0].id }
           })
           break
+        }
+        case 'matched':
+          if (follow.finish(message) && message.id) change({ id: message.id })
+          break
         case 'created':
+          if (message.request !== undefined && !follow.finish(message)) break
           focusTarget.current = message.id
           setCreating(false)
           change({ id: message.id })
           break
         case 'preferences': setSettings(message); break
-        case 'error': setCreating(false); setError(message.message); break
+        case 'error':
+          if (message.request !== undefined && !follow.finish(message)) break
+          setCreating(false)
+          setError(message.message)
+          break
       }
     })
     connection.current = socket
     return () => socket.dispose()
-  }, [])
+  }, [follow])
+
+  // 只响应主视图变化。跟随只更换只读屏幕，不走主动选择时的聚焦、新建路径。
+  const onSession = useEffectEvent((id, initial) => {
+    if (!initial) leave()
+    if (!open || !online || id === undefined) return
+    const saved = follow.restore(id)
+    if (saved) return change({ id: saved })
+    if (initial || !settings?.followSession) return
+    const directory = project(id)
+    if (directory) {
+      follow.request(id, connection.current.send, { type: 'match', project: directory, id: selected?.id })
+    }
+  })
+  useLayoutEffect(() => watch(onSession), [watch])
 
   // 新旧插件热更新可能不同步，只有宿主明确支持且本窗口在线时才提供目录入口。
   useLayoutEffect(() => {
     if (online && settings?.openDirectory) {
       return provideDirectory(path => openTerminal('directory', path))
     }
-  }, [online, settings?.openDirectory, provideDirectory])
+  }, [online, settings?.openDirectory, settings?.followSession, provideDirectory])
 
   function openTerminal(kind, directory) {
-    const request = kind === 'directory' ? { project: directory } : { project: project(), id: selected?.id }
-    if (!connection.current.send({ type: 'new', kind, ...request })) return false
+    const current = session()
+    const request = { type: 'new', kind, project: kind === 'directory' ? directory : project(current) }
+    if (kind !== 'directory') request.id = selected?.id
+    const { send } = connection.current
+    if (settings?.followSession ? !follow.request(current, send, request) : !send(request)) return false
     setEditing(false)
     setError('')
     // 宿主选定标签前先解除旧屏幕的输入权，避免按键落入上一个进程。
@@ -142,17 +176,32 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, p
     change({ open: true })
     return true
   }
+  function leave() {
+    follow.leave()
+    focusTarget.current = undefined
+    setCreating(false)
+  }
   function toggle() {
-    if (!open) return openTerminal('auto')
+    if (!open) {
+      const saved = follow.restore(session())
+      if (saved) return show(saved)
+      return openTerminal('auto')
+    }
+    leave()
     change({ open: false })
     setMaximized(false)
     setEditing(false)
   }
   function select(id) {
+    follow.select(session(), id)
+    show(id)
+  }
+  function show(id) {
+    setCreating(false)
     setEditing(false)
     setError('')
     change({ id, open: true })
-    if (id === selected?.id) focusTerminal()
+    if (id === selected?.id && screen.current) focusTerminal()
     else focusTarget.current = id
   }
   // 切换屏幕和热更新设置时，首键必须与界面显示的绑定一致。
@@ -180,7 +229,7 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, p
     // xterm 在目标元素内处理按键，必须先在捕获阶段排除已绑定的组合。
     window.addEventListener('keydown', handle, true)
     return () => window.removeEventListener('keydown', handle, true)
-  }, [keys, online, settings, tabs, selected, open, editing, project])
+  }, [keys, online, settings, tabs, selected, open, editing, project, session])
 
   function resize(event) {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
@@ -271,7 +320,9 @@ export function apply(ctx) {
     inject: () => ({
       hooks: { commands: ctx.shortcuts.catalog, fixedCommands: ctx.shortcuts.fixedCatalog },
       describe: binding => ctx.shortcuts.describeBinding(binding),
-      project: () => currentProject(ctx),
+      session: () => mainSession(ctx),
+      watch: changed => watchSession(ctx, changed),
+      project: id => currentProject(ctx, id),
       provideDirectory: openDirectory => ctx.reflect.provide('globalTerminal', { openDirectory }),
     }),
   }, MainTerminal))

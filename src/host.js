@@ -74,7 +74,7 @@ export function apply(ctx, config) {
   const preferences = () => {
     const { profiles, bindings } = configuration
     const choices = Object.entries(profiles).map(([kind, { name, appearance }]) => ({ kind, name, appearance }))
-    return { type: 'preferences', choices, bindings, openDirectory: true }
+    return { type: 'preferences', choices, bindings, openDirectory: true, followSession: true }
   }
   async function refresh() {
     let next
@@ -137,18 +137,18 @@ export function apply(ctx, config) {
   /** 展开时用宿主的最新目录和忙闲状态选择，多个窗口同时展开同一项目时共用一次启动。 */
   async function open({ kind, project, id }) {
     // 从目录菜单显式请求的新进程既不选择空闲标签，也不与并发的自动展开合并。
-    if (kind === 'directory') return create(kind, project)
+    if (kind === 'directory') return { id: await create(kind, project) }
     const distribution = await distro
     const key = projectPath(project, distribution)
     if (kind === 'auto') {
       const tab = projectTab(roster().tabs, project, id, distribution)
-      if (tab) return tab.id
-      if (opening.has(key)) return opening.get(key)
+      if (tab) return tab
+      if (opening.has(key)) return { id: await opening.get(key) }
       kind = projectKind(project)
     }
     const task = create(kind, project)
     opening.set(key, task)
-    try { return await task } finally {
+    try { return { id: await task } } finally {
       if (opening.get(key) === task) opening.delete(key)
     }
   }
@@ -168,8 +168,21 @@ export function apply(ctx, config) {
     const handle = async raw => {
       const message = JSON.parse(raw.toString())
       switch (message.type) {
+        case 'match':
         case 'new': {
-          send(socket, { type: 'created', id: await open(message) })
+          // 切换会话只查询现有标签，不能进入新建或等待其他窗口启动的流程。
+          const { request } = message
+          try {
+            if (message.type === 'match') {
+              const distribution = await distro
+              const tab = projectTab(roster().tabs, message.project, message.id, distribution)
+              send(socket, { type: 'matched', request, id: tab?.fallback ? undefined : tab?.id })
+            } else {
+              send(socket, { type: 'created', request, ...await open(message) })
+            }
+          } catch (error) {
+            send(socket, { type: 'error', request, message: error.message })
+          }
           return
         }
         case 'rename': {
