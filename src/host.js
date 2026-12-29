@@ -1,11 +1,16 @@
 import { PassThrough } from 'node:stream'
+import { assertBundlePlatform } from '@deepseek-ai/dsh-app-boot'
 import z from '@deepseek-ai/schemastery'
+import pkg from '../package.json' with { type: 'json' }
 import { WebSocketServer, WebSocket } from 'ws'
 import { createWindowsTerminalSettingsReader } from 'dsh-terminal-sync/windows-terminal'
 import { launch } from './launch.js'
 import { directoryName, projectKind, projectPath, projectTab, startDirectory, wslDistribution } from './directories.js'
 import { profilesOf } from './profiles.js'
 import { limits, route } from './protocol.js'
+
+// 作为组合包的一行时，DSH 只检查外层包。创建底栏、监听连接或启动进程前仍需验证宿主。
+assertBundlePlatform(pkg.dsh.bundle.platforms, process.platform)
 
 export const inject = ['webServer', 'subprocess']
 export const Config = z.object({

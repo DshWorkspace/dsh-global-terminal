@@ -24,7 +24,7 @@ execFileSync('git', ['apply', '--no-index', '--directory=.runtime/controller', '
 
 await build({
   entryPoints: ['src/host.js'], outfile: 'dist/host.js', bundle: true, format: 'esm', platform: 'node',
-  external: Object.keys(pkg.dependencies),
+  external: [...Object.keys(pkg.dependencies), '@deepseek-ai/dsh-app-boot'],
   alias: { [controller]: resolve('.runtime/controller'), 'dsh-terminal-sync/windows-terminal': join(sync, 'src/windows-terminal.js') },
   nodePaths: [resolve('node_modules')],
 })
