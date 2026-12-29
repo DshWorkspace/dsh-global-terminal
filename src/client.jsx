@@ -2,15 +2,17 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Button, Modal, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular,
+  IconFullscreenOutlineRegular, IconWindowOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { connect } from './connection.js'
 import { defaultKeys, matchKey, resolveKeys } from './keys.js'
 import { currentProject } from './project.js'
 import { Screen } from './screen.jsx'
 import { ShellIcon, Tabs } from './tabs.jsx'
+import { NewTerminalMenu, useMobileViewport, usePowerline } from './mobile.jsx'
 import './panel.css'
 
-export const inject = ['slots', 'shortcuts', 'sessions', 'workspaces']
+export const inject = ['slots', 'shortcuts', 'sessions', 'workspaces', 'uiResponsive']
 const positions = { top: '上', bottom: '下', left: '左', right: '右' }
 const storeKey = 'dsh-global-terminal.layout'
 const initial = { open: false, position: 'top', height: 300, width: 180, keys: defaultKeys }
@@ -51,7 +53,7 @@ function TerminalSettings({ layout, showPosition, settings, describe, save, clos
   </Modal>
 }
 
-function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
+function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, project }) {
   const root = useRef()
   const screen = useRef()
   const connection = useRef()
@@ -63,14 +65,19 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
   const [settings, setSettings] = useState()
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
+  const [maximized, setMaximized] = useState(false)
+  const mobile = useMobile()
+  const symbols = usePowerline(mobile)
   const theme = useTheme(value => value)
   const commands = useCommands(value => value)
   const fixed = useFixedCommands(value => value)
   const choices = settings?.choices ?? []
-  const { open, height, width, position } = layout
+  const { open, height, width } = layout
+  const position = mobile ? 'top' : layout.position
+  useMobileViewport(root, mobile && open)
   const selected = tabs.find(tab => tab.id === layout.id) ?? tabs[0]
-  const vertical = position === 'left' || position === 'right'
-  const compact = open && vertical
+  const vertical = open && (position === 'left' || position === 'right')
+  const compact = vertical || mobile
   const keys = useMemo(() => resolveKeys(settings, layout.keys, describe), [settings, layout.keys, describe, commands, fixed])
   const change = patch => setLayout(previous => ({ ...previous, ...patch }))
 
@@ -97,6 +104,7 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
         case 'offline': setOnline(false); setCreating(false); break
         case 'roster':
           setTabs(message.tabs)
+          if (!message.tabs.length) setMaximized(false)
           // 关闭选中项后固定回退标签的 ID，后续拖动排序不会改变当前终端。
           setLayout(previous => {
             if (!message.tabs.length) return { ...previous, id: undefined, open: false }
@@ -128,6 +136,7 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
   function toggle() {
     if (!open) return openTerminal('auto')
     change({ open: false })
+    setMaximized(false)
     setEditing(false)
   }
   function select(id) {
@@ -165,7 +174,8 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
     const bounds = root.current.getBoundingClientRect()
     if (event.currentTarget.getAttribute('aria-orientation') === 'horizontal') {
-      change({ height: Math.min(window.innerHeight * 0.8, Math.max(132, bounds.bottom - event.clientY)) })
+      const limit = mobile ? window.visualViewport?.height ?? window.innerHeight : window.innerHeight * 0.8
+      change({ height: Math.min(limit, Math.max(mobile ? 200 : 132, bounds.bottom - event.clientY)) })
     } else {
       const size = position === 'left' ? event.clientX - bounds.left : bounds.right - event.clientX
       change({ width: Math.min(bounds.width * 0.5, Math.max(110, size)) })
@@ -180,7 +190,7 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
         event.currentTarget.setPointerCapture(event.pointerId)
       }} onPointerMove={resize} />
   }
-  const tabList = open && selected && <Tabs tabs={tabs} selected={selected} vertical={vertical} select={select}
+  const tabList = open && selected && <Tabs tabs={tabs} selected={selected} vertical={vertical} mobile={mobile} select={select}
     send={connection.current.send} />
   const keyLabels = action => [...keys.active.values()].filter(binding => binding.action === action).map(binding => binding.label)
   const appearance = choices.find(choice => choice.kind === selected?.kind)?.appearance
@@ -189,27 +199,32 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
   const bar = <div className="dgt-bar">
     <Button size="sm" aria-expanded={open} onClick={toggle} disabled={!open && (!online || !settings)}
       aria-label={toggleLabel} title={[toggleLabel, ...keyLabels('toggle')].join(' · ')}>
-      {compact ? <IconChevronDownOutlineRegular size={16} /> :
+      {open && compact ? <IconChevronDownOutlineRegular size={16} /> :
         <><span aria-hidden="true">{open ? '⌄' : '⌃'}</span> 终端{tabs.length > 0 && ' (' + tabs.length + ')'}</>}
     </Button>
     {!vertical && tabList}
-    {choices.map(({ kind, name }) => <Button key={kind} size="sm" disabled={!online}
-      aria-label={'新建 ' + name} title={['新建 ' + name, ...keyLabels(kind)].join(' · ')}
-      icon={compact ? <ShellIcon kind={kind} /> : <IconPlusOutlineRegular size={14} />}
-      onClick={() => openTerminal(kind)}>{!compact && name}</Button>)}
+    {mobile ? <NewTerminalMenu choices={choices} disabled={!online || !settings} create={openTerminal} /> :
+      choices.map(({ kind, name }) => <Button key={kind} size="sm" disabled={!online}
+        aria-label={'新建 ' + name} title={['新建 ' + name, ...keyLabels(kind)].join(' · ')}
+        icon={vertical ? <ShellIcon kind={kind} /> : <IconPlusOutlineRegular size={14} />}
+        onClick={() => openTerminal(kind)}>{!vertical && name}</Button>)}
     <div className="dgt-tools">
-      {open && !vertical && <PositionSelect value={position} change={position => change({ position })} />}
+      {open && !compact && <PositionSelect value={position} change={position => change({ position })} />}
+      {mobile && open && <Button aria-label={maximized ? '还原终端' : '最大化终端'}
+        onPointerDown={event => event.preventDefault()} onClick={() => setMaximized(value => !value)}>
+        {maximized ? <IconWindowOutlineRegular size={18} /> : <IconFullscreenOutlineRegular size={18} />}
+      </Button>}
       <Button size="sm" disabled={!settings} onClick={() => setEditing(true)}
-        aria-label={compact ? '终端设置' : '快捷键'} title={compact ? '标签栏位置与快捷键' : keys.notes.join('\n')}>
-        {compact ? <IconSettingsOutlineRegular size={16} /> : '快捷键'}
+        aria-label={compact ? '终端设置' : '快捷键'} title={vertical ? '标签栏位置与快捷键' : keys.notes.join('\n')}>
+        {compact ? <IconSettingsOutlineRegular size={mobile ? 18 : 16} /> : '快捷键'}
       </Button>
     </div>
   </div>
-  return <section ref={root} className="dgt" data-position={position} data-open={open}
-    aria-label="全局终端" style={open ? { height } : undefined}>
-    {open && separator('horizontal', '调整终端高度')}
-    {!compact && bar}
-    {editing && <TerminalSettings layout={layout} showPosition={compact} settings={settings} describe={describe}
+  return <section ref={root} className="dgt" data-position={position} data-open={open} data-mobile={mobile || undefined}
+    aria-label="全局终端" style={open ? { height: maximized ? 'var(--dgt-visible)' : height } : undefined}>
+    {open && !maximized && separator('horizontal', '调整终端高度')}
+    {!vertical && bar}
+    {editing && <TerminalSettings layout={layout} showPosition={vertical} settings={settings} describe={describe}
       save={change} close={() => setEditing(false)} />}
     {open && <>
       {displayError && <div className="dgt-message" role="status">{displayError}
@@ -220,7 +235,8 @@ function Panel({ useTheme, useCommands, useFixedCommands, describe, project }) {
         <div className="dgt-pane">
           {creating && <div className="dgt-empty">正在启动终端…</div>}
           {!selected && online && !creating && <div className="dgt-empty">选择终端类型新建标签</div>}
-          {selected && online && !creating && <Screen key={selected.id} host={screen} connection={connection.current} tab={selected} appearance={appearance} theme={theme} />}
+          {selected && online && !creating && <Screen key={selected.id} host={screen} connection={connection.current}
+            tab={selected} appearance={appearance} theme={theme} mobile={mobile} symbols={symbols} />}
           {selected && selected.state !== 'running' && <div className="dgt-message">终端已退出 · {selected.exitCode ?? '启动失败'}</div>}
         </div>
       </div>

@@ -14,6 +14,7 @@ import { route } from '../src/protocol.js'
 import { pathToFileURL } from 'node:url'
 import pkg from '../package.json' with { type: 'json' }
 import { checkTerminals } from './terminals.mjs'
+import { checkMobile, phone } from './mobile.mjs'
 
 const runtime = resolve('.runtime')
 const home = await mkdtemp(join(runtime, 'web-'))
@@ -236,8 +237,6 @@ async function checkScroll() {
 }
 
 async function checkInput() {
-  const bottom = page.locator('[data-global-screen]')
-  const input = bottom.locator('textarea:focus')
   await page.keyboard.press('Control+/')
   const shortcuts = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
   await shortcuts.waitFor()
@@ -251,6 +250,13 @@ async function checkInput() {
     const style = getComputedStyle(cursor)
     return style.getPropertyValue('--terminal-cursor') && style.animationName === 'terminal-cursor-blink'
   })
+  await checkIme()
+  console.log('DSH 快捷键、光标动画、输入法组合和延迟提交通过')
+}
+
+async function checkIme(whileComposing) {
+  const bottom = page.locator('[data-global-screen]')
+  const input = bottom.locator('textarea:focus')
   await page.keyboard.type("printf 'Ime<%s>\\n' ")
   // 同时覆盖 xterm 自己处理的组合输入和 keyCode 229 之后才到达的中文提交。
   await input.evaluate(el => {
@@ -260,6 +266,7 @@ async function checkInput() {
     el.dispatchEvent(new CompositionEvent('compositionupdate', composing))
   })
   await bottom.locator('.composition-view.active').filter({ hasText: '中' }).waitFor()
+  await whileComposing?.()
   await input.evaluate(async el => {
     const next = () => new Promise(resolve => setTimeout(resolve, 0))
     el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, composed: true, data: '中' }))
@@ -273,7 +280,6 @@ async function checkInput() {
   })
   await page.keyboard.press('Enter')
   await output(/Ime<中文>/)
-  console.log('DSH 快捷键、光标动画、输入法组合和延迟提交通过')
 }
 
 async function checkPalette() {
@@ -370,6 +376,11 @@ async function dragDivider(panel, width) {
   assert(Math.abs((await list.boundingBox()).width - width) < 3)
 }
 
+/** 从可见标题起拖。Firefox 点击按钮的空白部分不会触发外层可拖动标签的 dragstart。 */
+async function dragTab(from, to) {
+  await from.locator('span').dragTo(to)
+}
+
 async function checkTab(panel, number, title) {
   const row = panel.locator('.dgt-item').nth(number - 1)
   await row.getByRole('tab', { name: title, exact: true }).waitFor()
@@ -444,11 +455,36 @@ try {
     edge = await startWindowsEdge(process.env.DSH_TEST_EDGE, join(tmp, 'edge'))
   }
   browser = edge?.browser ?? await (process.env.FIREFOX_BIN ? firefox : chromium).launch({
-    firefoxUserPrefs: { 'dom.events.testing.asyncClipboard': true },
+    // 无头 Firefox 可能报告没有指针，DSH 会隐藏收起项目的悬停操作。桌面测试用精确指针和悬停。
+    firefoxUserPrefs: { 'dom.events.testing.asyncClipboard': true, 'ui.primaryPointerCapabilities': 6, 'ui.allPointerCapabilities': 6 },
     executablePath: process.env.FIREFOX_BIN || process.env.CHROMIUM_BIN, env,
   })
   console.log(browser.browserType().name(), browser.version(), [...plugins.keys()].join(' + '))
-  const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1450, height: 940 } })
+  await checkWeb(url, origin)
+} catch (error) {
+  console.error(logs.slice(-28).join('\n').slice(-3800))
+  if (page && !page.isClosed()) {
+    console.error((await page.locator('body').innerText()).slice(-1000))
+    console.error((await screen().allTextContents()).join('').slice(-1000))
+    await page.screenshot({ path: join(runtime, 'failure.png') }).catch(reason => console.error(reason.message))
+  }
+  throw error
+} finally {
+  // connectOverCDP 的 close 只会断开调试连接，先要求隔离实例本身退出。
+  if (edge && browser.isConnected()) {
+    const session = await browser.newBrowserCDPSession()
+    await session.send('Browser.close').catch(() => {})
+  }
+  await browser?.close()
+  await edge?.close()
+  await stop()
+  model.close()
+  await rm(home, { recursive: true, force: true, maxRetries: 5 })
+}
+
+async function checkWeb(url, origin) {
+  const mobile = process.argv.includes('--mobile')
+  const context = await browser.newContext({ locale: 'en-US', ...(mobile ? phone : { viewport: { width: 1450, height: 940 } }) })
   page = await context.newPage()
   page.setDefaultTimeout(11000)
   page.on('pageerror', e => logs.push(e.stack))
@@ -456,6 +492,7 @@ try {
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
   await page.goto(url)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  if (mobile) return checkMobile(page, command, checkIme)
   const panel = page.locator('.dgt')
   const tabs = panel.getByRole('tab')
   const active = panel.locator('[role=tab][aria-selected=true]')
@@ -624,7 +661,7 @@ try {
       assert(bounds.y + bounds.height <= tab.y && bounds.width === (await panel.getByRole('tablist').boundingBox()).width)
       if (side === 'left') await checkBadges(panel)
       const first = side === 'left' ? 'beta' : 'alpha'
-      await tabs.first().dragTo(tabs.last())
+      await dragTab(tabs.first(), tabs.last())
       await checkTab(panel, 1, first)
     }
   }
@@ -665,9 +702,9 @@ try {
   // Edge 会节流后台页面的鼠标拖放和动画帧，先把实际操作的窗口切回前台。
   await page.bringToFront()
   await panel.locator('select').selectOption('right')
-  await tabs.first().dragTo(tabs.last())
+  await dragTab(tabs.first(), tabs.last())
   await checkTab(other.locator('.dgt'), 2, '跨窗口名称')
-  await tabs.last().dragTo(tabs.first())
+  await dragTab(tabs.last(), tabs.first())
   await checkTab(other.locator('.dgt'), 1, '跨窗口名称')
   await other.close()
   await panel.locator('[aria-expanded=true]').click()
@@ -720,23 +757,4 @@ try {
   await stop()
   for (const ended of [pid, shutdownPid]) assert.throws(() => process.kill(Number(ended), 0), { code: 'ESRCH' })
   console.log('DSH 退出后清理进程通过')
-} catch (error) {
-  console.error(logs.slice(-28).join('\n').slice(-3800))
-  if (page && !page.isClosed()) {
-    console.error((await page.locator('body').innerText()).slice(-1000))
-    console.error((await screen().allTextContents()).join('').slice(-1000))
-    await page.screenshot({ path: join(runtime, 'failure.png') }).catch(reason => console.error(reason.message))
-  }
-  throw error
-} finally {
-  // connectOverCDP 的 close 只会断开调试连接，先要求隔离实例本身退出。
-  if (edge && browser.isConnected()) {
-    const session = await browser.newBrowserCDPSession()
-    await session.send('Browser.close').catch(() => {})
-  }
-  await browser?.close()
-  await edge?.close()
-  await stop()
-  model.close()
-  await rm(home, { recursive: true, force: true, maxRetries: 5 })
 }

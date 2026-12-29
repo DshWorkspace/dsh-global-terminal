@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import './mobile-tabs.css'
 
 const activityLabels = { idle: '空闲', busy: '忙碌', unknown: '状态未知' }
 
@@ -23,6 +24,7 @@ export function ShellIcon({ kind }) {
 function TitleEditor({ title, finish }) {
   const cancelled = useRef(false)
   return <input className="dgt-title" aria-label="重命名终端" autoFocus defaultValue={title} maxLength={120}
+    autoComplete="off" enterKeyHint="done"
     placeholder="清空恢复自动标题" onFocus={event => event.target.select()}
     onBlur={event => {
       const next = event.target.value.trim()
@@ -39,32 +41,76 @@ function TitleEditor({ title, finish }) {
     }} />
 }
 
-/** 横排标签参与工具栏换行，竖排标签在独立列表中按宿主顺序拖放。 */
-export function Tabs({ tabs, selected, vertical, select, send }) {
+/** 横滑时浏览器会取消指针。长按松手后再打开菜单，避免 Android 对刚弹出的文字启动选词。 */
+function MobileTab({ tab, number, selected, select, rename, close, hint }) {
+  const hold = useRef()
+  const [open, setOpen] = useState(false)
+  function cancel() {
+    hold.current = undefined
+  }
+  function start(event) {
+    cancel()
+    if (!event.isPrimary || event.button !== 0) return
+    const { clientX, clientY, timeStamp } = event
+    event.currentTarget.setPointerCapture(event.pointerId)
+    hold.current = { clientX, clientY, timeStamp }
+  }
+  function move(event) {
+    const origin = hold.current
+    if (origin && Math.hypot(event.clientX - origin.clientX, event.clientY - origin.clientY) > 8) cancel()
+  }
+  return <>
+    <button role="tab" aria-selected={selected} aria-haspopup="dialog" aria-description={hint}
+      onPointerDown={start} onPointerMove={move} onPointerCancel={cancel}
+      onPointerUp={event => {
+        if (hold.current && event.timeStamp - hold.current.timeStamp >= 500) setOpen(true)
+        cancel()
+      }}
+      onContextMenu={event => {
+        event.preventDefault()
+        if (event.nativeEvent.pointerType === 'mouse' || event.button === 0 && !hold.current) setOpen(true)
+      }}
+      onClick={() => { if (!open) select(tab.id) }}>
+      <span>{tab.title}{tab.state !== 'running' && ' (已退出)'}</span>
+      <span className="dgt-badge" data-kind={tab.kind} aria-hidden="true">{number}</span>
+    </button>
+    {open && <Modal open title="终端操作" closeLabel="取消" onClose={() => setOpen(false)}>
+      <div className="dgt-tab-actions">
+        <span>{number} · {tab.title}</span>
+        <Button variant="outline" onClick={rename}>重命名</Button>
+        <Button onClick={() => { setOpen(false); close() }}>关闭终端</Button>
+      </div>
+    </Modal>}
+  </>
+}
+
+/** 手机横滑标签，桌面横排换行，竖排在独立列表中按宿主顺序拖放。 */
+export function Tabs({ tabs, selected, vertical, mobile, select, send }) {
   const list = useRef()
   const dragging = useRef()
   const [drop, setDrop] = useState()
   const [editing, setEditing] = useState()
   useLayoutEffect(() => {
     list.current.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [selected.id, vertical])
+  }, [selected.id, vertical, mobile])
 
   function endDrag() {
     dragging.current = undefined
     setDrop(undefined)
   }
-  return <div ref={list} className="dgt-tabs" role="tablist" aria-label="终端标签"
+  return <div ref={list} className={mobile ? 'dgt-tabs dgt-mobile-tabs' : 'dgt-tabs'} role="tablist" aria-label="终端标签"
     aria-orientation={vertical ? 'vertical' : 'horizontal'}>
     {tabs.map((tab, index) => {
       const { id, title, kind } = tab
       const shell = kind === 'pwsh' ? 'PowerShell 7' : 'WSL'
       const activity = tab.state === 'running' && activityLabels[tab.activity]
-      const hint = [title, shell !== title && shell, tab.cwd, activity, '双击重命名 · 中键关闭'].filter(Boolean).join('\n')
+      const hint = [title, shell !== title && shell, tab.cwd, activity, mobile ? '长按管理终端' : '双击重命名 · 中键关闭'].filter(Boolean).join('\n')
       const close = () => send({ type: 'close', id })
+      const rename = () => setEditing({ id, title: tab.renameTitle })
       return <div key={id} className="dgt-item" data-current={tab === selected} data-drop={drop === id || undefined}
         onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
         onAuxClick={event => {
-          if (event.button !== 1) return
+          if (mobile || event.button !== 1) return
           event.preventDefault()
           event.stopPropagation()
           close()
@@ -90,14 +136,16 @@ export function Tabs({ tabs, selected, vertical, select, send }) {
         {editing?.id === id ? <TitleEditor title={editing.title} finish={next => {
           if (next !== undefined) send({ type: 'rename', id, title: next })
           setEditing(undefined)
-        }} /> : <button role="tab" aria-selected={tab === selected} title={hint} aria-description={shell}
-          onClick={() => select(id)} onDoubleClick={() => setEditing({ id, title: tab.renameTitle })}>
+        }} /> : mobile ? <MobileTab tab={tab} number={index + 1} selected={tab === selected}
+          select={select} rename={rename} close={close} hint={hint} />
+        : <button role="tab" aria-selected={tab === selected} title={hint} aria-description={shell}
+          onClick={() => select(id)} onDoubleClick={rename}>
           <span>{title}</span>{tab.state !== 'running' && ' (已退出)'}
         </button>}
-        <button className="dgt-close" data-kind={kind} aria-label={'关闭终端 ' + (index + 1)} onClick={close}>
+        {!mobile && <button className="dgt-close dgt-badge" data-kind={kind} aria-label={'关闭终端 ' + (index + 1)} onClick={close}>
           <span>{index + 1}</span>
           <IconCloseOutlineRegular size={13} />
-        </button>
+        </button>}
       </div>
     })}
   </div>

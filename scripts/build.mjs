@@ -36,6 +36,8 @@ await build({
 const client = await build({
   entryPoints: ['src/client.jsx'], outfile: 'dist/client.js', bundle: true, format: 'cjs',
   platform: 'browser', jsx: 'automatic', write: false, external: pkg.dsh.client.external,
+  // 旧版 WebView 没有 Uint8Array.fromBase64，让 esbuild 生成兼容的二进制资源解码。
+  target: 'es2022', loader: { '.otf': 'binary' },
   alias: { 'terminal-theme': resolve(theme), 'screen-styles': resolve('.runtime/screen.txt') },
   banner: { js: `window.__ModuleLoader__.load({id:${JSON.stringify(pkg.name)},factory:(require)=>{const module={exports:{}};` },
   footer: { js: 'return module.exports;}' },
@@ -48,4 +50,5 @@ const licenses = ['@deepseek-ai/dsh-api-terminal-controller', '@deepseek-ai/dsh-
 const notices = await Promise.all(licenses.map(async name =>
   name + '\n' + await readFile(join('node_modules', name, 'LICENSE'), 'utf8')))
 notices.push(await readFile(join(sync, 'LICENSE-WINDOWS-TERMINAL'), 'utf8'))
+notices.push('PowerlineSymbols.otf\n' + await readFile('assets/LICENSE-PowerlineSymbols', 'utf8'))
 await writeFile('dist/THIRD-PARTY-LICENSES.txt', notices.join('\n'))

@@ -42,14 +42,14 @@
 .dgt-item [role=tab] span { overflow: hidden; text-overflow: ellipsis; }
 .dgt-title { width: 10rem; min-width: 0; flex: auto; }
 /* 编号和关闭图标叠在同一格，切换时多位编号也保留原宽度。 */
-.dgt-item .dgt-close {
+.dgt-item .dgt-badge {
   display: grid; place-items: center; flex: none; box-sizing: border-box;
   min-width: 22px; height: 22px; padding: 0 2px; font-size: 12px; font-variant-numeric: tabular-nums;
 }
-.dgt-close[data-kind=pwsh] {
+.dgt-badge[data-kind=pwsh] {
   border-radius: 5px; background: var(--dsw-static-blue-100); color: var(--dsw-static-blue-900);
 }
-.dgt-close[data-kind=wsl] {
+.dgt-badge[data-kind=wsl] {
   border-radius: 50%; background: var(--dsw-static-amber-100); color: var(--dsw-static-amber-900);
 }
 .dgt-close > * { grid-area: 1 / 1; }
@@ -64,3 +64,16 @@
 }
 .dgt-settings input { width: 46%; }
 .dgt-message { padding: 4px 12px; background: var(--dsw-alias-bg-l2); }
+
+/* 首页的输入卡有最小高度。展开时脱离主栏的 flex 排版，避免软键盘把终端挤到屏幕外。 */
+.dgt[data-mobile][data-open=true] {
+  position: fixed; z-index: 21; box-sizing: border-box;
+  min-height: min(200px, var(--dgt-visible)); max-height: var(--dgt-visible);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.dgt[data-mobile] .dgt-bar {
+  flex-wrap: nowrap; overflow: visible; gap: 0; padding: 0; height: 44px; max-height: none;
+}
+.dgt[data-mobile] .dgt-tools { gap: 0; }
+.dgt[data-mobile] .dgt-bar button:not([role=tab]) { min-width: 44px; height: 44px; padding-inline: 6px; }
+.dgt[data-mobile] .dgt-resize { top: -8px; height: 10px; }

@@ -6,13 +6,52 @@ import { observeTerminalCursor } from '@deepseek-ai/dsh-client-ui-sidebar-termin
 import screenStyles from 'screen-styles'
 import { TerminalTheme } from 'terminal-theme'
 import { limits } from './protocol.js'
+import { MobileKeys } from './mobile-keys.jsx'
 
 // 只解析一次静态样式。xterm 会把与实例绑定的尺寸、主题和动画写入自己的屏幕。
 const styles = new CSSStyleSheet()
 styles.replaceSync(screenStyles)
 
+/** xterm 6 的滚动区接收滚轮，不会把触摸位移转成回滚行数。横滑和多指留给外层手势。 */
+function observeScrollback(term) {
+  const grid = term.element.querySelector('.xterm-screen')
+  // 手势未满一行时也不要由浏览器接走纵向滚动或触发下拉刷新。
+  grid.style.touchAction = 'pan-x pinch-zoom'
+  let drag
+  grid.addEventListener('touchstart', event => {
+    drag = undefined
+    if (event.touches.length !== 1 || term.buffer.active.type !== 'normal' || term.modes.mouseTrackingMode !== 'none') return
+    const { clientX: x, clientY: y } = event.touches[0]
+    drag = { x, y, line: grid.getBoundingClientRect().height / term.rows }
+  }, { passive: true })
+  grid.addEventListener('touchmove', event => {
+    if (!drag || event.touches.length !== 1 || event.defaultPrevented) {
+      drag = undefined
+      return
+    }
+    const { clientX, clientY } = event.touches[0]
+    const dy = drag.y - clientY
+    if (!drag.vertical) {
+      const dx = Math.abs(drag.x - clientX)
+      if (Math.max(dx, Math.abs(dy)) < drag.line) return
+      if (dx > Math.abs(dy)) {
+        drag = undefined
+        return
+      }
+      drag.vertical = true
+    }
+    if (event.cancelable) event.preventDefault()
+    // 保留不足一行的余量，逐次微移也能连续滚动。
+    const rows = Math.trunc(dy / drag.line)
+    if (rows) {
+      term.scrollLines(rows)
+      drag.y -= rows * drag.line
+    }
+  }, { passive: false })
+}
+
 /** 屏幕挂载只请求当前进程的快照，标签切换不创建 shell。 */
-export function Screen({ host, connection, tab, appearance, theme }) {
+export function Screen({ host, connection, tab, appearance, theme, mobile, symbols }) {
   const live = useRef()
   useLayoutEffect(() => {
     const container = host.current
@@ -52,12 +91,34 @@ export function Screen({ host, connection, tab, appearance, theme }) {
     // 另一台设备接管后，本地输入框可能仍有焦点，下一次操作不会再触发 focus。
     function focus(event) {
       if (!document.hasFocus() || shadow.activeElement !== keyboard) return
-      if (event.type !== 'focus' && !term.options.disableStdin) return
+      if (event?.type !== 'focus' && !term.options.disableStdin) return
       pendingFocus = connection.input({ type: 'focus' })
       if (pendingFocus) term.options.disableStdin = false
     }
-    const focusEvents = ['focus', 'pointerdown', 'keydown', 'paste', 'beforeinput']
+    // 触屏等到点击才接管，另一设备查看历史输出时不会抢走输入权。
+    const focusEvents = ['focus', mobile ? 'click' : 'pointerdown', 'keydown', 'paste', 'beforeinput']
     for (const type of focusEvents) node.addEventListener(type, focus, true)
+    let composing = false
+    if (mobile) {
+      // 仅关闭自动纠错仍会让 Android 把英文路径保留在候选区，点 Tab 时 shell 还没收到文件名。
+      keyboard.autocomplete = 'off'
+      // 跟随 DSH 触屏输入框的最小字号，避免聚焦时页面放大。屏幕本身仍用终端字号。
+      keyboard.style.fontSize = '16px'
+      observeScrollback(term)
+      keyboard.addEventListener('compositionstart', () => { composing = true })
+      keyboard.addEventListener('compositionend', () => { composing = false })
+    }
+    function inputKey(key, repeat) {
+      if (composing || !document.hasFocus()) return false
+      // 重新点击可接管，自动连发不能从另一台设备或别的输入框抢回焦点。
+      if (!repeat) {
+        term.focus()
+        focus()
+      }
+      if (term.options.disableStdin || shadow.activeElement !== keyboard) return false
+      term.input(key(term.modes), true)
+      return true
+    }
     const input = term.onData(data => {
       if (term.options.disableStdin) return
       // 大段粘贴按字符边界拆分，避免超过单帧字节上限。
@@ -93,7 +154,7 @@ export function Screen({ host, connection, tab, appearance, theme }) {
     }
     const observer = new ResizeObserver(measure)
     observer.observe(node)
-    live.current = { term, palette, measure }
+    live.current = { term, palette, measure, inputKey }
     const detach = connection.follow(tab.id, frame => {
       if (frame.type === 'output') {
         if (redrawTimer !== undefined) return finishResize(frame.data)
@@ -140,7 +201,7 @@ export function Screen({ host, connection, tab, appearance, theme }) {
       node.remove()
       shadow.adoptedStyleSheets = []
     }
-  }, [host, connection, tab.id])
+  }, [host, connection, tab.id, mobile])
 
   useLayoutEffect(() => {
     live.current.term.textarea.setAttribute('aria-label', tab.title)
@@ -149,11 +210,15 @@ export function Screen({ host, connection, tab, appearance, theme }) {
   useLayoutEffect(() => {
     const { term, palette, measure } = live.current
     const family = appearance?.fontFamily
-    term.options.fontFamily = [family && JSON.stringify(family), theme.fontFamilies.terminal, 'ui-monospace, Consolas, monospace'].filter(Boolean).join(', ')
+    term.options.fontFamily = [family && JSON.stringify(family), theme.fontFamilies.terminal, symbols,
+      'ui-monospace, Consolas, monospace'].filter(Boolean).join(', ')
     term.options.fontSize = theme.fontSizes.terminal
     const style = getComputedStyle(host.current)
     palette.update(style.backgroundColor, style.color, appearance?.ansi)
     measure()
-  }, [appearance, theme, connection, tab.id])
-  return <div ref={host} data-global-screen="" data-terminal-input="" style={{ backgroundColor: appearance?.background, color: appearance?.foreground }} />
+  }, [appearance, theme, symbols, connection, tab.id])
+  return <>
+    <div ref={host} data-global-screen="" data-terminal-input="" style={{ backgroundColor: appearance?.background, color: appearance?.foreground }} />
+    {mobile && tab.state === 'running' && <MobileKeys send={(key, repeat) => live.current?.inputKey(key, repeat)} />}
+  </>
 }
