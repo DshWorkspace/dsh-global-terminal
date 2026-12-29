@@ -29,6 +29,30 @@ test('区分首次恢复与后续切换，只跟随交接后的最终主视图�
   assert.equal(notify, undefined)
 })
 
+test('移动同一会话只在工作目录切换时跟随，归属单独更新不触发', async () => {
+  let notify
+  const current = { retainedBy: { mainView: 1 }, cwd: '/a', workspaceId: 'A' }
+  const snapshot = { ids: ['chat'], byId: { chat: current } }
+  const list = { getSnapshot: () => snapshot, subscribe(fn) { notify = fn; return () => {} } }
+  const visits = []
+  const stop = watchSession({ sessions: { list } }, (id, initial, directory) => visits.push([id, initial, directory]))
+  async function update(patch) {
+    snapshot.byId.chat = { ...snapshot.byId.chat, ...patch }
+    notify()
+    await Promise.resolve()
+  }
+  await update({ workspaceId: 'B' })
+  assert.deepEqual(visits, [])
+  // 目录切换和归属更新可能分两次到达，第一次通知时工作区仍指向旧项目。
+  await update({ cwd: '/c' })
+  await update({ workspaceId: 'C' })
+  assert.deepEqual(visits, [['chat', false, '/c']])
+  await update({ cwd: undefined })
+  await update({ cwd: '/c' })
+  assert.equal(visits.length, 1)
+  stop()
+})
+
 test('展开时优先读取当前工作区最新的主目录，旧宿主和未分组会话保留原目录来源', () => {
   const session = { retainedBy: { mainView: 1 }, cwd: '/session' }
   const workspace = { sessionIds: ['current'], path: '/original' }

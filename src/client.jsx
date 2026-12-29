@@ -6,7 +6,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { connect } from './connection.js'
 import { defaultKeys, matchKey, resolveKeys } from './keys.js'
-import { currentProject, mainSession, watchSession } from './project.js'
+import { currentProject, mainSession, sessionCwd, watchSession } from './project.js'
 import { sessionTabs } from './follow.js'
 import { Screen } from './screen.jsx'
 import { ShellIcon, Tabs } from './tabs.jsx'
@@ -54,12 +54,12 @@ function TerminalSettings({ layout, showPosition, settings, describe, save, clos
   </Modal>
 }
 
-function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, session, watch, project, provideDirectory }) {
+function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, session, sessionCwd, watch, project, provideDirectory }) {
   const root = useRef()
   const screen = useRef()
   const connection = useRef()
   const focusTarget = useRef()
-  const [follow] = useState(sessionTabs)
+  const [follow] = useState(() => sessionTabs(sessionCwd))
   const [layout, setLayout] = useState(loadLayout)
   const [online, setOnline] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -142,14 +142,15 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, s
     return () => socket.dispose()
   }, [follow])
 
-  // 只响应主视图变化。跟随只更换只读屏幕，不走主动选择时的聚焦、新建路径。
-  const onSession = useEffectEvent((id, initial) => {
+  // 跟随只更换只读屏幕，不走主动选择时的聚焦、新建路径。
+  const onSession = useEffectEvent((id, initial, movedTo) => {
     if (!initial) leave()
     if (!open || !online || id === undefined) return
     const saved = follow.restore(id)
     if (saved) return change({ id: saved })
     if (initial || !settings?.followSession) return
-    const directory = project(id)
+    // 移动时会话目录可能先于工作区列表更新，此时按新目录匹配。
+    const directory = movedTo ?? project(id)
     if (directory) {
       follow.request(id, connection.current.send, { type: 'match', project: directory, id: selected?.id })
     }
@@ -321,6 +322,7 @@ export function apply(ctx) {
       hooks: { commands: ctx.shortcuts.catalog, fixedCommands: ctx.shortcuts.fixedCatalog },
       describe: binding => ctx.shortcuts.describeBinding(binding),
       session: () => mainSession(ctx),
+      sessionCwd: id => sessionCwd(ctx, id),
       watch: changed => watchSession(ctx, changed),
       project: id => currentProject(ctx, id),
       provideDirectory: openDirectory => ctx.reflect.provide('globalTerminal', { openDirectory }),

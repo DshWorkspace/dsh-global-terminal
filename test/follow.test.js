@@ -12,8 +12,8 @@ beforeEach(() => {
   })
 })
 
-function reload() {
-  const follow = sessionTabs()
+function reload(directory) {
+  const follow = sessionTabs(directory)
   follow.reconcile(tabs)
   return follow
 }
@@ -49,6 +49,48 @@ test('终端退出或消失时清理全部相关会话，保留其他终端的�
   assert.equal(refreshed.restore('C'), 'two')
   refreshed.reconcile([])
   assert.equal(reload().restore('C'), undefined)
+})
+
+test('移动后旧绑定失效，不影响共用同一终端的会话和新目录下的手动选择', () => {
+  const directories = { chat: '/a', other: '/a' }
+  const directory = id => directories[id]
+  const follow = reload(directory)
+  follow.select('chat', 'one')
+  follow.select('other', 'one')
+  directories.chat = '/b'
+  assert.equal(follow.restore('chat'), undefined)
+  assert.equal(follow.restore('other'), 'one')
+  follow.select('chat', 'one')
+  assert.equal(reload(directory).restore('chat'), 'one')
+  directories.chat = '/c'
+  assert.equal(reload(directory).restore('chat'), undefined)
+})
+
+test('旧版记录沿用已有选择，首次恢复前发生的后台移动也能识别', () => {
+  sessionStorage.setItem('dsh-global-terminal.sessions', JSON.stringify([['chat', 'one'], ['other', 'two']]))
+  const directories = { chat: '/a', other: '/a' }
+  const directory = id => directories[id]
+  const follow = reload(directory)
+  directories.chat = '/b'
+  assert.equal(follow.restore('chat'), undefined)
+  assert.equal(follow.restore('other'), 'two')
+  directories.chat = '/a'
+  assert.equal(reload(directory).restore('chat'), undefined)
+})
+
+test('后台移动后，旧目录发起的新建或匹配结果不能恢复旧绑定', () => {
+  let cwd = '/a'
+  const follow = reload(() => cwd)
+  const create = request(follow, 'chat')
+  follow.leave()
+  const match = request(follow, 'other', 'match')
+  cwd = '/b'
+  assert.equal(follow.finish({ request: create, id: 'one' }), false)
+  assert.equal(follow.restore('chat'), undefined)
+  assert.equal(follow.finish({ request: match, id: 'one' }), false)
+  assert.equal(follow.restore('other'), undefined)
+  assert.equal(follow.finish({ request: request(follow, 'chat', 'match'), id: 'two' }), true)
+  assert.equal(follow.restore('chat'), 'two')
 })
 
 test('被动无匹配和主动展开时的回退均不关联，实际命中或再次选中才关联', () => {
