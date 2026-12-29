@@ -41,7 +41,7 @@ function TerminalSettings({ layout, showPosition, settings, describe, save, clos
   </>}>
     <div className="dgt-settings">
       {showPosition && <label>标签栏位置<PositionSelect value={position} change={setPosition} /></label>}
-      {[{ kind: 'toggle', name: '展开或收起终端' }, ...settings.choices].map(({ kind, name }) => <label key={kind}>{name}
+      {[{ kind: 'toggle', name: '展开、聚焦或收起终端' }, ...settings.choices].map(({ kind, name }) => <label key={kind}>{name}
         <input value={draft[kind] ?? ''} spellCheck={false} placeholder="留空禁用"
           onChange={event => setDraft({ ...draft, [kind]: event.target.value })} />
       </label>)}
@@ -159,8 +159,11 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, p
       event.preventDefault()
       event.stopPropagation()
       if (event.repeat) return
-      if (action === 'toggle') toggle()
-      else if (switching) {
+      if (action === 'toggle') {
+        // xterm 输入框聚焦时，文档的焦点元素是屏幕宿主。工具栏也在面板内，但不接收终端输入。
+        if (screen.current && document.activeElement !== screen.current) focusTerminal()
+        else toggle()
+      } else if (switching) {
         const index = tabs.indexOf(selected) + (action === 'prevTab' ? -1 : 1)
         select(tabs[(index + tabs.length) % tabs.length].id)
       } else openTerminal(action)

@@ -93,7 +93,11 @@ export function Tabs({ tabs, selected, vertical, mobile, select, send }) {
   useLayoutEffect(() => {
     const tabs = list.current
     const reveal = () => tabs.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    if (!mobile) return reveal()
+    if (!mobile) {
+      // 部分浏览器的 scrollIntoView 返回 Promise，不能把它交给 React 作为清理函数。
+      reveal()
+      return
+    }
     // 横滑标签栏变窄或标题变长时，选中的 ID 没变，但编号可能已被挤到可视范围外。
     const observer = new ResizeObserver(reveal)
     observer.observe(tabs)

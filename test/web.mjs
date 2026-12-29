@@ -81,17 +81,24 @@ async function stop() {
     await once(host, 'exit')
   }
 }
+const chatInput = () => page.locator('[data-slot="main"] [contenteditable="true"]:visible').first()
 async function openProject(name) {
   await page.getByText(name, { exact: true }).first().hover()
   await page.getByRole('button', { name: 'New session in ' + name, exact: true }).click()
   await page.locator('[data-slot="main"]').getByText(name, { exact: true }).first().waitFor()
-  const input = page.locator('[data-slot="main"] [contenteditable="true"]:visible').first()
-  await input.fill('hello ' + name)
+  await chatInput().fill('hello ' + name)
   await page.getByRole('button', { name: 'Send message', exact: true }).click()
   await page.locator('[data-chat-flow]:visible').getByText('Local fixture ready.', { exact: true }).first().waitFor()
 }
 const screen = () => page.locator('[data-global-screen] .xterm-rows')
 const focused = () => page.locator('[data-global-screen] textarea:focus').waitFor({ state: 'attached' })
+async function refocusFrom(target) {
+  const current = await page.locator('[data-global-screen]').elementHandle()
+  await target.press('Alt+Backquote')
+  assert(await current.evaluate(node => node === document.activeElement), '失焦时开关键应聚焦原终端')
+  await focused()
+  await current.dispose()
+}
 async function reopen() {
   const previous = await page.locator('[data-global-screen]').elementHandle()
   await page.keyboard.press('Alt+Backquote')
@@ -534,6 +541,7 @@ async function checkWeb(url, origin) {
   assert.deepEqual(modalChecks, { typed: true, ordinary: 0, shortcut: true, guarded: true })
   await page.keyboard.press('Alt+Backquote')
   await checkTab(panel, 1, 'alpha')
+  await refocusFrom(chatInput())
   assert.deepEqual(await sidebar.boundingBox(), sidebarBox)
   const main = await page.locator('[data-slot="main"]').locator('..').boundingBox()
   const expanded = await panel.boundingBox()
@@ -556,9 +564,8 @@ async function checkWeb(url, origin) {
   await rename(active, 'alpha', '编译')
   await panel.getByRole('tab', { name: /编译/ }).waitFor()
   assert((await active.getAttribute('title')).includes('编译\nWSL\n' + a))
-  await page.keyboard.press('Alt+Backquote')
-  await panel.locator('[data-global-screen]').waitFor({ state: 'detached' })
-  await page.keyboard.press('Alt+Backquote')
+  await refocusFrom(panel.locator('select'))
+  await reopen()
   await output(new RegExp('done=' + pid))
   assert.equal(await tabs.count(), 1)
   await rename(active, '编译', '不保存', 'Escape')
@@ -567,6 +574,8 @@ async function checkWeb(url, origin) {
   await checkTab(panel, 1, 'alpha')
   console.log('快捷键自动创建、侧栏全高、命令标题、改名和清空恢复通过')
   await openProject('Beta')
+  await refocusFrom(chatInput())
+  assert.equal(await tabs.count(), 1, '失焦后聚焦原终端不应按新项目创建标签')
   await reopen()
   assert.equal(await tabs.count(), 2, '没有匹配的终端时应按项目新建')
   await command('mkdir 子目录 && cd 子目录')
