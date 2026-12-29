@@ -5,7 +5,6 @@ import { readFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { limits } from './protocol.js'
-import { startDirectory } from './directories.js'
 
 const scripts = fileURLToPath(new URL('./shell/', import.meta.url))
 
@@ -33,7 +32,7 @@ async function commandHooks(shell) {
 }
 
 /** 只接受已知的终端类型，浏览器无法指定程序和启动参数。 */
-export async function launch(subprocess, kind, profile, project, signal) {
+export async function launch(subprocess, kind, profile, cwd, signal) {
   let shell
   if (kind === 'pwsh') {
     // systemd 启动的 DSH 通常没有继承 Windows PATH。
@@ -44,7 +43,6 @@ export async function launch(subprocess, kind, profile, project, signal) {
     shell = await resolveShell(subprocess, { path, name: profile.name, args: ['-NoLogo'] }, signal)
   } else if (kind === 'wsl') shell = await resolveShell(subprocess, undefined, signal)
   else throw new Error('无法识别终端类型')
-  const cwd = await startDirectory(project, profile.directory, kind)
   const info = {
     id: randomUUID(), title: profile.name, shell, cwd, cols: 100, rows: 24,
     origin: 'user', control: 'user', state: 'running', exitCode: null,

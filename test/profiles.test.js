@@ -71,6 +71,15 @@ test('启动目录遵循项目、profile、用户目录的优先级，普通文�
   assert.equal(await startDirectory(undefined, undefined, 'wsl'), homedir())
 })
 
+test('目录菜单只接受可进入的绝对目录，失败时不能用 profile 目录代替', async () => {
+  const fallback = resolve('test')
+  const project = resolve('src')
+  assert.equal(await startDirectory(project, fallback, 'directory'), project)
+  for (const path of [undefined, 'src', '~', '', resolve('package.json'), resolve('missing-folder')]) {
+    await assert.rejects(startDirectory(path, fallback, 'directory'), /绝对目录|无法进入指定目录/)
+  }
+})
+
 test('自动新建区分 Windows 盘、挂载目录、WSL 共享和本地目录', () => {
   for (const path of ['C:\\Projects', 'D:/', '/mnt/c', '/mnt/d/项目', '\\\\files\\share']) {
     assert.equal(projectKind(path), 'pwsh', path)

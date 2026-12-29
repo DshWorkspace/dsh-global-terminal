@@ -90,8 +90,13 @@ async function asLocal(path) {
 
 /** WSL 互操作从 PTY 的 cwd 自动得到 Windows 盘符路径或 UNC 路径，避免拼接 shell 命令。 */
 export async function startDirectory(project, configured, kind) {
+  // 指定目录的新建操作不能把已失效的路径静默替换为用户目录。
+  if (kind === 'directory' && (typeof project !== 'string' || !isAbsolute(project) && !win32.isAbsolute(project))) {
+    throw new Error('请指定绝对目录路径')
+  }
   const preferred = await directory(await asLocal(project).catch(() => undefined))
   if (preferred) return preferred
+  if (kind === 'directory') throw new Error('无法进入指定目录，请检查路径和访问权限')
   const fallback = await directory(await asLocal(configured).catch(() => undefined))
   if (fallback) return fallback
   if (kind === 'pwsh') {

@@ -3,7 +3,7 @@ import z from '@deepseek-ai/schemastery'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createWindowsTerminalSettingsReader } from 'dsh-terminal-sync/windows-terminal'
 import { launch } from './launch.js'
-import { directoryName, projectKind, projectPath, projectTab, wslDistribution } from './directories.js'
+import { directoryName, projectKind, projectPath, projectTab, startDirectory, wslDistribution } from './directories.js'
 import { profilesOf } from './profiles.js'
 import { limits, route } from './protocol.js'
 
@@ -74,7 +74,7 @@ export function apply(ctx, config) {
   const preferences = () => {
     const { profiles, bindings } = configuration
     const choices = Object.entries(profiles).map(([kind, { name, appearance }]) => ({ kind, name, appearance }))
-    return { type: 'preferences', choices, bindings }
+    return { type: 'preferences', choices, bindings, openDirectory: true }
   }
   async function refresh() {
     let next
@@ -99,9 +99,12 @@ export function apply(ctx, config) {
     if (terminals.delete(terminal.info.id)) changed()
   }
 
-  async function create(kind, project) {
+  async function create(requested, project) {
+    const kind = requested === 'directory' ? projectKind(project) : requested
     if (!configuration || !Object.hasOwn(configuration.profiles, kind)) throw new Error('终端配置尚未就绪')
-    const terminal = await launch(ctx.subprocess, kind, configuration.profiles[kind], project, lifetime.signal)
+    const profile = configuration.profiles[kind]
+    const cwd = await startDirectory(project, profile.directory, requested)
+    const terminal = await launch(ctx.subprocess, kind, profile, cwd, lifetime.signal)
     if (lifetime.signal.aborted) return terminal.dispose()
     const entry = { kind, terminal, cwd: terminal.info.cwd, activity: 'unknown' }
     terminals.set(terminal.info.id, entry)
@@ -133,6 +136,8 @@ export function apply(ctx, config) {
 
   /** 展开时用宿主的最新目录和忙闲状态选择，多个窗口同时展开同一项目时共用一次启动。 */
   async function open({ kind, project, id }) {
+    // 从目录菜单显式请求的新进程既不选择空闲标签，也不与并发的自动展开合并。
+    if (kind === 'directory') return create(kind, project)
     const distribution = await distro
     const key = projectPath(project, distribution)
     if (kind === 'auto') {

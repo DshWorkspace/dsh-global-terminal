@@ -53,7 +53,7 @@ function TerminalSettings({ layout, showPosition, settings, describe, save, clos
   </Modal>
 }
 
-function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, project }) {
+function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, project, provideDirectory }) {
   const root = useRef()
   const screen = useRef()
   const connection = useRef()
@@ -125,13 +125,22 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, p
     return () => socket.dispose()
   }, [])
 
-  function openTerminal(kind) {
+  // 新旧插件热更新可能不同步，只有宿主明确支持且本窗口在线时才提供目录入口。
+  useLayoutEffect(() => {
+    if (online && settings?.openDirectory) {
+      return provideDirectory(path => openTerminal('directory', path))
+    }
+  }, [online, settings?.openDirectory, provideDirectory])
+
+  function openTerminal(kind, directory) {
+    const request = kind === 'directory' ? { project: directory } : { project: project(), id: selected?.id }
+    if (!connection.current.send({ type: 'new', kind, ...request })) return false
     setEditing(false)
     setError('')
     // 宿主选定标签前先解除旧屏幕的输入权，避免按键落入上一个进程。
     setCreating(true)
     change({ open: true })
-    connection.current.send({ type: 'new', kind, project: project(), id: selected?.id })
+    return true
   }
   function toggle() {
     if (!open) return openTerminal('auto')
@@ -263,6 +272,7 @@ export function apply(ctx) {
       hooks: { commands: ctx.shortcuts.catalog, fixedCommands: ctx.shortcuts.fixedCatalog },
       describe: binding => ctx.shortcuts.describeBinding(binding),
       project: () => currentProject(ctx),
+      provideDirectory: openDirectory => ctx.reflect.provide('globalTerminal', { openDirectory }),
     }),
   }, MainTerminal))
 }
