@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { sessionTabs } from '../src/follow.js'
+import { sessionCwd } from '../src/project.js'
 
 const tabs = [{ id: 'one', state: 'running' }, { id: 'two', state: 'running' }]
 
@@ -63,6 +64,22 @@ test('移动后旧绑定失效，不影响共用同一终端的会话和新目�
   follow.select('chat', 'one')
   assert.equal(reload(directory).restore('chat'), 'one')
   directories.chat = '/c'
+  assert.equal(reload(directory).restore('chat'), undefined)
+})
+
+test('原生工作目录投影变化时淘汰旧关联和未完成的请求，刷新保留新目录下的手选', () => {
+  const chat = { cwd: '/a' }
+  const ctx = { sessions: { list: { getSnapshot: () => ({ byId: { chat } }) } } }
+  const directory = id => sessionCwd(ctx, id)
+  const follow = reload(directory)
+  follow.select('chat', 'one')
+  const pending = request(follow, 'chat')
+  chat.projectionValues = { workingDirectory: '/b' }
+  assert.equal(follow.finish({ request: pending, id: 'one' }), false)
+  assert.equal(follow.restore('chat'), undefined)
+  follow.select('chat', 'two')
+  assert.equal(reload(directory).restore('chat'), 'two')
+  chat.projectionValues = { workingDirectory: '/c' }
   assert.equal(reload(directory).restore('chat'), undefined)
 })
 

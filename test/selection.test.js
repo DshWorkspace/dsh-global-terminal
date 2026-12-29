@@ -50,7 +50,29 @@ test('移动同一会话只在工作目录切换时跟随，归属单独更新�
   await update({ cwd: undefined })
   await update({ cwd: '/c' })
   assert.equal(visits.length, 1)
+  // DSH 原生会话保留创建目录，后续只更新工作目录投影。
+  await update({ projectionValues: { workingDirectory: '/d' } })
+  await update({ projectionValues: { workingDirectory: '/d', title: 'changed' } })
+  await update({ projectionValues: { workingDirectory: null } })
+  assert.deepEqual(visits.slice(1), [['chat', false, '/d'], ['chat', false, '/c']])
   stop()
+})
+
+test('后台切换实际工作目录后，展开底栏按新目录匹配，不受原工作区和默认环境影响', () => {
+  const current = { retainedBy: { mainView: 1 }, cwd: '/a', projectionValues: { workingDirectory: '/b' } }
+  const workspace = { sessionIds: ['current'], path: '/a', defaultEnvironmentId: 'env' }
+  const ctx = {
+    sessions: { list: { getSnapshot: () => ({ ids: ['current'], byId: { current } }) } },
+    workspaces: {
+      list: { getSnapshot: () => ({ items: [workspace] }) },
+      environments: { getSnapshot: () => [{ environmentId: 'env', resources: [{ path: '/a' }] }] },
+    },
+  }
+  assert.equal(currentProject(ctx), '/b')
+  workspace.sessionIds = []
+  assert.equal(currentProject(ctx), '/b')
+  current.projectionValues = {}
+  assert.equal(currentProject(ctx), '/a')
 })
 
 test('展开时优先读取当前工作区最新的主目录，旧宿主和未分组会话保留原目录来源', () => {
@@ -68,6 +90,8 @@ test('展开时优先读取当前工作区最新的主目录，旧宿主和未�
   environments.push({ environmentId: 'selected', resources: [
     { kind: 'dir', path: '/updated' }, { kind: 'dir', path: '/original' },
   ] })
+  assert.equal(currentProject(ctx), '/updated')
+  session.projectionValues = { workingDirectory: session.cwd }
   assert.equal(currentProject(ctx), '/updated')
   workspace.sessionIds = []
   assert.equal(currentProject(ctx), '/session')

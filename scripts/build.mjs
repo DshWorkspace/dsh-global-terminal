@@ -46,7 +46,8 @@ const [js, css] = ['js', 'css'].map(ext => client.outputFiles.find(file => file.
 await writeFile('dist/client.js', js + `,meta:()=>({stylesheets:{'client.css':{text:()=>${JSON.stringify(css)}}}})});\n`)
 const licenses = ['@deepseek-ai/dsh-api-terminal-controller', '@deepseek-ai/dsh-client-ui-sidebar-terminal',
   '@deepseek-ai/dsh-deque', '@deepseek-ai/dsh-error', '@deepseek-ai/dsh-lazy-require',
-  '@deepseek-ai/dsh-typert-protocol', '@deepseek-ai/dsh-util-values', '@xterm/addon-fit', '@xterm/xterm']
+  '@deepseek-ai/dsh-typert-protocol', '@deepseek-ai/dsh-util-values', '@deepseek-ai/dsh-util-workspace-path',
+  '@xterm/addon-fit', '@xterm/xterm']
 const notices = await Promise.all(licenses.map(async name =>
   name + '\n' + await readFile(join('node_modules', name, 'LICENSE'), 'utf8')))
 notices.push(await readFile(join(sync, 'LICENSE-WINDOWS-TERMINAL'), 'utf8'))
