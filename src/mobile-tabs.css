@@ -3,13 +3,25 @@
   display: flex; gap: 4px; flex: 1; min-width: 0; height: 44px;
   overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
 }
-.dgt-bar .dgt-mobile-tabs .dgt-item { max-width: min(9rem, 100%); padding: 0; }
-.dgt-mobile-tabs .dgt-item[data-current=true] {
-  background: var(--dsw-alias-bg-l1); box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l3);
+.dgt-bar .dgt-mobile-tabs .dgt-item {
+  max-width: min(9rem, 100%); padding: 0; background: transparent; box-shadow: none;
 }
 .dgt-mobile-tabs .dgt-item [role=tab] {
-  height: 100%; min-width: 44px; padding-inline: 6px; touch-action: pan-x pinch-zoom;
+  position: relative; height: 100%; min-width: 44px; padding-inline: 8px; touch-action: pan-x pinch-zoom;
+  color: var(--dsw-alias-label-secondary); font-size: 13px; font-weight: 500;
   -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.dgt-mobile-tabs .dgt-item [aria-selected=true] { color: var(--dsw-alias-state-business-primary); }
+.dgt-mobile-tabs [aria-selected=true]::after {
+  content: ''; position: absolute; inset: auto 8px 0; height: 2px; border-radius: 2px; background: currentColor;
+}
+.dgt-mobile-tabs .dgt-item .dgt-badge {
+  min-width: 18px; height: 18px; font-size: 11px;
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--dsw-static-amber-400) 18%, transparent);
+}
+.dgt-mobile-tabs .dgt-badge[data-kind=pwsh] {
+  background: color-mix(in srgb, var(--dsw-static-blue-400) 20%, transparent);
 }
 .dgt-mobile-tabs .dgt-title { box-sizing: border-box; font-size: 16px; }
 .dgt-tab-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }

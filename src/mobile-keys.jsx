@@ -1,15 +1,18 @@
 import { useLayoutEffect, useRef } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button, IconChevronLeftOutlineMedium, IconChevronRightOutlineMedium,
+  IconChevronUpOutlineMedium, IconChevronDownOutlineMedium,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import './mobile-keys.css'
 
 // 与 xterm 实体方向键一致，前台程序可以随时切换应用光标模式。
 const arrow = code => modes => (modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[') + code
 const keys = [
   ['Tab', () => '\t'],
-  ['←', arrow('D'), '向左', true],
-  ['→', arrow('C'), '向右', true],
-  ['↑', arrow('A'), '向上'],
-  ['↓', arrow('B'), '向下'],
+  ['向左', arrow('D'), IconChevronLeftOutlineMedium, true],
+  ['向右', arrow('C'), IconChevronRightOutlineMedium, true],
+  ['向上', arrow('A'), IconChevronUpOutlineMedium],
+  ['向下', arrow('B'), IconChevronDownOutlineMedium],
   ['Esc', () => '\x1b'],
   ['Ctrl+C', () => '\x03'],
 ]
@@ -51,7 +54,7 @@ export function MobileKeys({ send }) {
   }
 
   return <div className="dgt-keys" role="group" aria-label="终端辅助键" onContextMenu={event => event.preventDefault()}>
-    {keys.map(([label, key, name, repeatable]) => <Button variant="toolbar" key={label} aria-label={name}
+    {keys.map(([label, key, Icon, repeatable]) => <Button key={label} aria-label={Icon ? label : undefined}
       onPointerDown={event => press(event, key, repeatable)}
       onPointerMove={checkBounds} onPointerCancel={stop} onLostPointerCapture={stop}
       onPointerUp={event => {
@@ -62,6 +65,6 @@ export function MobileKeys({ send }) {
       onClick={event => {
         // 键盘和辅助功能激活不产生指针事件。
         if (event.detail === 0) send(key)
-      }}>{label}</Button>)}
+      }}>{Icon ? <Icon size={22} /> : label}</Button>)}
   </div>
 }

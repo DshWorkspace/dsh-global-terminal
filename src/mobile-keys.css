@@ -1,9 +1,16 @@
 .dgt-keys {
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(56px, 1.25fr);
-  flex: none; gap: 2px; padding-inline: 2px;
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(60px, 1.35fr);
+  flex: none; padding-inline: 4px;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
-.dgt-keys > button { height: 44px; padding: 0; white-space: nowrap; touch-action: none; }
-.dgt-keys > button[aria-label] { font-size: 20px; }
-.dgt-keys > button:last-child { margin-inline-start: 3px; }
-.dgt-keys > button:active { background: var(--dsw-alias-interactive-bg-active); }
+.dgt-keys > button {
+  position: relative; height: 44px; padding: 0; white-space: nowrap; touch-action: none;
+  font-weight: 500; border-radius: var(--dsw-radius-sm);
+}
+/* 方向键两侧只画短分隔线，保留整行的触摸区域。 */
+.dgt-keys > button:first-child::after, .dgt-keys > button:nth-last-child(2)::before {
+  content: ''; position: absolute; top: 14px; bottom: 14px; width: 1px;
+  background: var(--dsw-alias-border-l3);
+}
+.dgt-keys > button:first-child::after { right: 0; }
+.dgt-keys > button:nth-last-child(2)::before { left: 0; }

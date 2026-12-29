@@ -91,7 +91,14 @@ export function Tabs({ tabs, selected, vertical, mobile, select, send }) {
   const [drop, setDrop] = useState()
   const [editing, setEditing] = useState()
   useLayoutEffect(() => {
-    list.current.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const tabs = list.current
+    const reveal = () => tabs.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (!mobile) return reveal()
+    // 横滑标签栏变窄或标题变长时，选中的 ID 没变，但编号可能已被挤到可视范围外。
+    const observer = new ResizeObserver(reveal)
+    observer.observe(tabs)
+    observer.observe(tabs.querySelector('[data-current=true]'))
+    return () => observer.disconnect()
   }, [selected.id, vertical, mobile])
 
   function endDrag() {

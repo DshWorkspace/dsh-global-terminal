@@ -151,6 +151,12 @@ export async function checkMobile(page, command, checkIme) {
   }
   await checkSize(page, 320, 420)
   const list = panel.getByRole('tablist')
+  await page.waitForFunction(() => {
+    const list = document.querySelector('.dgt-tabs')
+    const bounds = list.getBoundingClientRect()
+    const current = list.querySelector('[aria-selected=true]').getBoundingClientRect()
+    return current.left >= bounds.left - 1 && current.right <= bounds.right + 1
+  })
   const previous = await list.evaluate(el => el.scrollLeft)
   await gesture(cdp, list, 58, 0, 580)
   assert(await list.evaluate(el => el.scrollLeft) < previous)
