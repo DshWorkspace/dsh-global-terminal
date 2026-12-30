@@ -6,7 +6,7 @@ import {
   IconTerminalOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { connect } from './connection.js'
-import { useComposerDock } from './dock.js'
+import { useCollapsedPlacement } from './dock.js'
 import { matchKey, resolveKeys } from './keys.js'
 import { currentProject, mainSession, sessionCwd, watchSession } from './project.js'
 import { sessionTabs } from './follow.js'
@@ -28,11 +28,10 @@ function TerminalIcon({ size = 14 }) {
   </svg>
 }
 
-/** 桌面收起态单颗触发器：有可见底栏时融入 `[data-composer-dock]`，否则作为左下角极简胶囊。 */
-function CollapsedTrigger({ dock, tabs, choices, online, settings, toggleLabel, toggleHint, onToggle, onCreate, onSettings }) {
+/** 桌面收起态单颗触发器：有底栏且空间足够时固定左下角齐平，窄屏自动退入底栏，无底栏时为左下角胶囊。 */
+function CollapsedTrigger({ mode, dock, triggerRef, tabs, choices, online, settings, toggleLabel, toggleHint, onToggle, onCreate, onSettings }) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const triggerRef = useRef(null)
-  useEffect(() => { setMenuOpen(false) }, [dock])
+  useEffect(() => { setMenuOpen(false) }, [mode, dock])
 
   const items = [
     ...choices.map(({ kind, name }) => ({
@@ -51,10 +50,12 @@ function CollapsedTrigger({ dock, tabs, choices, online, settings, toggleLabel, 
     else if (id.startsWith('new:')) onCreate(id.slice(4))
   }
 
+  const slotClass = mode === 'dock' ? 'dgt-dock-slot' : mode === 'corner' ? 'dgt-corner-slot' : 'dgt-float-slot'
+  const buttonClass = mode === 'float' ? 'dgt-float' : 'dgt-dock-trigger'
   const trigger = <Menu open={menuOpen} onClose={() => setMenuOpen(false)} portal side="top" align="start"
-    className={dock ? 'dgt-dock-slot' : 'dgt-float-slot'} anchorRef={triggerRef} items={items} onSelect={handleSelect}
-    anchor={<button ref={triggerRef} type="button" className={dock ? 'dgt-dock-trigger' : 'dgt-float'}
-      data-dgt-trigger={dock ? 'dock' : 'float'} data-menu-open={menuOpen || undefined}
+    className={slotClass} anchorRef={triggerRef} items={items} onSelect={handleSelect}
+    anchor={<button ref={triggerRef} type="button" className={buttonClass}
+      data-dgt-trigger={mode} data-menu-open={menuOpen || undefined}
       aria-expanded={false} aria-label={toggleLabel} title={toggleHint} disabled={!online || !settings}
       onClick={() => { setMenuOpen(false); onToggle() }}
       onContextMenu={event => {
@@ -62,15 +63,16 @@ function CollapsedTrigger({ dock, tabs, choices, online, settings, toggleLabel, 
         if (settings) setMenuOpen(value => !value)
       }}>
       <TerminalIcon size={14} />
-      {dock ? <span>终端{tabs.length > 0 && ' (' + tabs.length + ')'}</span>
-        : tabs.length > 0 && <span>{tabs.length}</span>}
+      {mode === 'float' ? (tabs.length > 0 && <span>{tabs.length}</span>)
+        : <span>终端{tabs.length > 0 && ' (' + tabs.length + ')'}</span>}
     </button>} />
 
-  return dock ? createPortal(trigger, dock) : trigger
+  return mode === 'dock' && dock ? createPortal(trigger, dock) : trigger
 }
 
 function Panel({ container, store, useTheme, useCommands, useFixedCommands, useMobile, describe, session, sessionCwd, watch, project, provideDirectory }) {
   const root = useRef()
+  const triggerRef = useRef(null)
   const screen = useRef()
   const connection = useRef()
   const focusTarget = useRef()
@@ -91,7 +93,7 @@ function Panel({ container, store, useTheme, useCommands, useFixedCommands, useM
   const { open, height, width } = layout
   const position = mobile ? 'top' : layout.position
   const desktopCollapsed = !open && !mobile
-  const dock = useComposerDock(container, desktopCollapsed)
+  const { mode, dock } = useCollapsedPlacement(container, triggerRef, desktopCollapsed, tabs.length)
   useMobileViewport(root, mobile && open)
   const selected = tabs.find(tab => tab.id === layout.id) ?? tabs[0]
   const vertical = open && (position === 'left' || position === 'right')
@@ -298,12 +300,12 @@ function Panel({ container, store, useTheme, useCommands, useFixedCommands, useM
     </div>
   </div>
   return <section ref={root} className="dgt" data-position={position} data-open={open}
-    data-mobile={mobile || undefined} data-floating={desktopCollapsed && !dock ? 'true' : undefined}
+    data-mobile={mobile || undefined} data-floating={desktopCollapsed && mode !== 'dock' ? 'true' : undefined}
     aria-label="全局终端" style={open ? { height: maximized ? 'var(--dgt-visible)' : height } : undefined}>
     {open && !maximized && separator('horizontal', '调整终端高度')}
-    {desktopCollapsed ? <CollapsedTrigger dock={dock} tabs={tabs} choices={choices} online={online} settings={settings}
-      toggleLabel={toggleLabel} toggleHint={collapsedHint} onToggle={toggle} onCreate={openTerminal}
-      onSettings={() => setEditing(true)} /> : !vertical && bar}
+    {desktopCollapsed ? <CollapsedTrigger mode={mode} dock={dock} triggerRef={triggerRef} tabs={tabs} choices={choices}
+      online={online} settings={settings} toggleLabel={toggleLabel} toggleHint={collapsedHint}
+      onToggle={toggle} onCreate={openTerminal} onSettings={() => setEditing(true)} /> : !vertical && bar}
     {editing && <TerminalSettings layout={layout} settings={settings} describe={describe}
       save={change} close={() => setEditing(false)} />}
     {open && <>

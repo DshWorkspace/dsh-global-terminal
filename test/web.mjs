@@ -541,20 +541,31 @@ async function checkWeb(url, origin) {
   await page.getByRole('dialog').getByText('Ctrl+Alt+T · ArchWSL').waitFor()
   await page.getByRole('dialog').getByText('取消', { exact: true }).click()
   const alpha = await openProject('Alpha')
-  await page.locator('[data-composer-dock] [data-dgt-trigger="dock"]').waitFor()
-  assert.equal(await panel.evaluate(el => el.getBoundingClientRect().height), 0, '融入对话底栏时仍应零高度占位')
-  assert(await page.locator('[data-composer-dock]').evaluate(dock => {
-    const button = dock.querySelector('[data-dgt-trigger="dock"]')
-    if (!button) return false
-    const dockBox = dock.getBoundingClientRect()
+  await page.locator('.dgt [data-dgt-trigger="corner"]').waitFor()
+  assert.equal(await panel.evaluate(el => el.getBoundingClientRect().height), 0, '桌面收起态仍应零高度占位')
+  assert(await page.evaluate(() => {
+    const main = document.querySelector('[data-slot="main"]').parentElement
+    const button = main.querySelector('.dgt [data-dgt-trigger="corner"]')
+    const dock = main.querySelector('[data-composer-dock]')
+    if (!button || !dock) return false
+    const mainBox = main.getBoundingClientRect()
     const box = button.getBoundingClientRect()
-    if (dockBox.width < 500 || Math.abs(box.left - dockBox.left) > 2) return false
-    const siblings = [...dock.children].filter(child => !child.contains(button) && child.getClientRects().length > 0)
-    return siblings.every(node => {
-      const other = node.getBoundingClientRect()
-      return box.right <= other.left + 1
-    })
-  }), '收起入口应左对齐于对话底栏最左侧且不与统计项重叠')
+    const dockBox = dock.getBoundingClientRect()
+    return Math.abs(box.left - mainBox.left - 8) <= 2
+      && Math.abs(box.bottom - (mainBox.bottom - 4)) <= 2
+      && box.right + 10 <= dockBox.left
+  }), '宽屏下收起入口应左对齐于主栏左下角、与底栏齐平且不侵入底栏')
+  // 模拟窄屏或超长统计条逼近左下角时，自动退入底栏防重叠；放宽后自动回到左下角。
+  await page.evaluate(() => {
+    const dock = document.querySelector('[data-composer-dock]')
+    const probe = document.createElement('span')
+    probe.dataset.dgtWidthProbe = ''
+    probe.style.cssText = 'display:inline-block;width:1100px;height:18px;flex:none'
+    dock.append(probe)
+  })
+  await page.locator('[data-composer-dock] [data-dgt-trigger="dock"]').waitFor()
+  await page.evaluate(() => document.querySelector('[data-dgt-width-probe]')?.remove())
+  await page.locator('.dgt [data-dgt-trigger="corner"]').waitFor()
   if (await page.getByText('Plugins', { exact: true }).count()) {
     await page.getByText('Plugins', { exact: true }).first().click()
     await page.locator('[data-dgt-trigger="float"]').waitFor()
@@ -569,9 +580,9 @@ async function checkWeb(url, origin) {
     await detail.getByRole('button', { name: '保存' }).click()
     assert.equal(await panel.getAttribute('data-position'), 'top')
     await page.getByRole('tree').locator('[data-row-key="session:' + alpha + '"]').click()
-    await page.locator('[data-composer-dock] [data-dgt-trigger="dock"]').waitFor()
+    await page.locator('.dgt [data-dgt-trigger="corner"]').waitFor()
   }
-  console.log('桌面收起态底栏融合、无底栏左下角回退、右键菜单与插件设置页通过')
+  console.log('桌面收起态左下角左对齐、窄屏自动退回底栏、非聊天页回退、右键菜单与插件设置页通过')
   const sidebarBox = await sidebar.boundingBox()
   // 普通输入不必查询弹窗；匹配的快捷键仍需让位给已打开的弹窗。
   const modalChecks = await page.evaluate(() => {
@@ -692,7 +703,7 @@ async function checkWeb(url, origin) {
   console.log('同项目会话分别恢复忙碌终端和已改目录的终端，未匹配时不关联，不抢焦点')
   await panel.locator('[aria-expanded=true]').click()
   await openProject('Beta')
-  await page.locator('[data-composer-dock] [data-dgt-trigger="dock"]').click()
+  await trigger().click()
   await focused()
   assert.equal(await active.textContent(), 'Beta 编译')
   await command('exit')

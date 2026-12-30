@@ -3,27 +3,12 @@
   color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base);
   border-top: 1px solid var(--dsw-alias-border-l3); font-size: 13px;
 }
-/* 桌面收起态不占主内容区高度；无可见底栏时以左下角胶囊锚定在本容器原点。 */
+/* 桌面收起态不占主内容区高度；不改写 [data-composer-dock] 布局规则。 */
 .dgt[data-open=false]:not([data-mobile]) {
   height: 0; border-top: 0; overflow: visible; background: transparent;
 }
-/* 桌面收起态融入对话底栏：终端入口左对齐，统计项继续居中且窄屏自然并排不重叠。 */
-[data-composer-dock]:has(> .dgt-dock-slot) {
-  width: 100%; box-sizing: border-box; justify-content: flex-start;
-}
-/* agy Web UI 底栏位于 .body 外，--dsh-composer-side-clearance 未定义导致外层 padding 失效、上下留白失衡。 */
-[data-antigravity-session] > :has(> [data-composer-dock] > .dgt-dock-slot) {
-  padding: 2px 12px;
-}
-[data-antigravity-session] [data-composer-dock]:has(> .dgt-dock-slot) {
-  padding-top: 0;
-}
-.dgt-dock-slot {
-  order: -1; display: inline-flex; flex: none; min-width: 0; margin-inline-end: auto;
-}
-[data-composer-dock]:has(> .dgt-dock-slot)::after {
-  content: ''; order: 9999; flex: 0 1 76px; min-width: 0; margin-inline-start: auto;
-}
+.dgt-dock-slot { order: -1; display: inline-flex; flex: none; min-width: 0; }
+.dgt-corner-slot { position: absolute; left: 8px; bottom: 4px; z-index: 10; display: inline-flex; }
 .dgt-dock-trigger {
   display: inline-flex; align-items: center; gap: 5px; box-sizing: border-box;
   padding: 1px 8px; border: 0; border-radius: var(--dsw-radius-sm);
@@ -38,7 +23,7 @@
 }
 .dgt-dock-trigger:disabled { opacity: 0.5; cursor: default; }
 .dgt-dock-trigger svg, .dgt-float svg { width: 14px; height: 14px; flex: none; }
-.dgt-float-slot { position: absolute; left: 12px; bottom: 8px; z-index: 5; display: inline-flex; }
+.dgt-float-slot { position: absolute; left: 12px; bottom: 8px; z-index: 10; display: inline-flex; }
 .dgt-float {
   display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box;
   height: 26px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l3); border-radius: 999px;
