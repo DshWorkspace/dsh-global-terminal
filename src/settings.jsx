@@ -125,7 +125,7 @@ export function registerPluginSettings(ctx, store, terminalForm) {
       child.effect(() => () => { active = false })
       let owner
       if (child.remote?.pluginManager?.listBundles) {
-        const bundles = await child.remote.pluginManager.listBundles({ names: ['dsh-workspace'] })
+        const bundles = await child.remote.pluginManager.listBundles({ names: ['@lingsamuel/dsh-workspace', 'dsh-workspace'] })
         if (!active) return
         if (bundles.ok) {
           owner = bundles.value.find(pkg => pkg.enabled && pkg.rows.some(row => row.rowId === pkgName && row.moduleName === pkgName))
