@@ -13,7 +13,7 @@ import WebSocket from 'ws'
 import { route } from '../src/protocol.js'
 import { pathToFileURL } from 'node:url'
 import pkg from '../package.json' with { type: 'json' }
-import { checkTerminals } from './terminals.mjs'
+import { checkChineseSelection, checkTerminals } from './terminals.mjs'
 import { checkMobile, phone } from './mobile.mjs'
 
 const runtime = resolve('.runtime')
@@ -677,6 +677,7 @@ async function checkWeb(url, origin) {
   assert((await screen().textContent()).includes(a), '未在 Alpha 目录启动 WSL')
   console.log('WSL 已启动，PID', pid)
   await checkPalette()
+  await checkChineseSelection(page, command)
   await checkClipboard()
   await command('sleep 3 && echo "done=$$"')
   await panel.getByRole('tab', { name: /sleep 3 && echo "done=\$\$"/ }).waitFor()

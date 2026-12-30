@@ -225,8 +225,11 @@ export function Screen({ host, connection, tab, appearance, theme, mobile, symbo
   useLayoutEffect(() => {
     const { term, palette, measure } = live.current
     const family = appearance?.fontFamily
+    // Windows 的 monospace 可能用新宋体补汉字。WebView2 对它的 Canvas 测宽与 DOM
+    // 排版不一致，导致文字逐字偏离终端列。仅在 Windows 等宽字体之后补中文，
+    // 避免缺少 Consolas 的其他平台用微软雅黑绘制英文。
     term.options.fontFamily = [family && JSON.stringify(family), theme.fontFamilies.terminal, symbols,
-      'ui-monospace, Consolas, monospace'].filter(Boolean).join(', ')
+      'ui-monospace, Consolas', navigator.platform.startsWith('Win') && '"Microsoft YaHei"', 'monospace'].filter(Boolean).join(', ')
     term.options.fontSize = theme.fontSizes.terminal
     const style = getComputedStyle(host.current)
     palette.update(style.backgroundColor, style.color, appearance?.ansi)

@@ -1,5 +1,36 @@
 import assert from 'node:assert/strict'
 
+/** 从实际显示的字形位置拖选，避免用终端列宽计算鼠标坐标而漏掉文字本身的偏移。 */
+export async function checkChineseSelection(page, command) {
+  const screen = page.locator('[data-global-screen]')
+  // 用 ANSI 颜色把目标文字单独绘制，直接测量首尾边界。
+  await command("printf 'DSH Workspace · \\033[32m以本地\\033[0m单包为准\\n本地插件名称  当前安装状态  总包\\033[32m状\\033[0m态\\n'")
+  const rows = screen.locator('.xterm-rows > div').filter({ hasText: /^(本地插件名称|DSH Workspace · )/ })
+  for (const text of ['状', '以本地']) {
+    const glyph = rows.getByText(text, { exact: true })
+    const { x: left, y: top, width, height } = await glyph.boundingBox()
+    const right = left + width
+    const y = top + height / 2
+    await page.mouse.move(left + 1, y)
+    await page.mouse.down()
+    await page.mouse.move(right - 1, y)
+    await page.mouse.up()
+    const copied = await screen.locator('textarea').evaluate(input => {
+      const clipboardData = new DataTransfer()
+      const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'clipboardData', { value: clipboardData })
+      input.dispatchEvent(event)
+      return clipboardData.getData('text/plain')
+    })
+    assert.equal(copied, text)
+    const box = await screen.locator('.xterm-selection > div').first().boundingBox()
+    assert(Math.abs(box.x - left) < 1 && Math.abs(box.x + box.width - right) < 1,
+      JSON.stringify({ text, left, right, box }))
+  }
+  await screen.locator('.xterm-screen').click()
+  console.log('中文单字和连续拖选的高亮、复制内容一致')
+}
+
 /** 首次打开的两个终端各自从第一个渲染器开始。直接检查 PTY 输出色块，避免只验证主题配置。 */
 export async function checkTerminals(page, synced) {
   const bottom = page.locator('[data-global-screen]')
