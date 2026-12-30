@@ -93,6 +93,7 @@
 .dgt-empty { margin: auto; color: var(--dsw-alias-label-secondary); }
 .dgt-settings { display: grid; gap: 10px; max-height: 56dvh; overflow: auto; font-size: 13px; }
 .dgt-settings label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dgt-settings > label + label { border-top: 0.5px solid var(--dsw-alias-border-l2); padding-top: 10px; }
 .dgt-plugin-settings { display: grid; gap: 12px; }
 .dgt-plugin-settings .dgt-settings { max-height: none; overflow: visible; }
 .dgt-plugin-actions { display: flex; align-items: center; gap: 8px; }

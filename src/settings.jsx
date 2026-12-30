@@ -110,17 +110,17 @@ export function TerminalSettings({ form, settings, describe, close }) {
     : <div className="dgt-plugin-settings">{fields}<div className="dgt-plugin-actions">{buttons}</div></div>
 }
 
-function PluginSettings({ view, useTerminalState, useCommands, useFixedCommands, form, describe }) {
+function PluginSettings({ view, useTerminalState, useCommands, useFixedCommands, terminalForm, describe }) {
   const settings = useTerminalState(value => value.settings)
   useCommands(value => value)
   useFixedCommands(value => value)
-  return view === 'summary' ? null : <TerminalSettings {...{ form, settings, describe }} />
+  return view === 'summary' ? null : <TerminalSettings form={terminalForm} settings={settings} describe={describe} />
 }
 
 /** 独立安装挂到 `plugins.bundle.config`，作为 DSH Workspace 组件时挂到 `plugins.row.config`。 */
-export function registerPluginSettings(ctx, store) {
+export function registerPluginSettings(ctx, store, terminalForm) {
   ctx.slots.inject('plugins.bundle.config', () => {
-    const fork = ctx.inject(['remote', 'remote.pluginManager', 'configForms'], async child => {
+    const fork = ctx.inject(['remote', 'remote.pluginManager'], async child => {
       let active = true
       child.effect(() => () => { active = false })
       let owner
@@ -131,7 +131,6 @@ export function registerPluginSettings(ctx, store) {
           owner = bundles.value.find(pkg => pkg.enabled && pkg.rows.some(row => row.rowId === pkgName && row.moduleName === pkgName))
         }
       }
-      const form = child.configForms.get(pkgName)
       child.slots.register({
         name: owner ? 'plugins.row.config' : 'plugins.bundle.config',
         key: owner ? owner.name + '#' + pkgName : pkgName,
@@ -141,7 +140,8 @@ export function registerPluginSettings(ctx, store) {
             commands: ctx.shortcuts.catalog,
             fixedCommands: ctx.shortcuts.fixedCatalog,
           },
-          form,
+          // 组件详情的 form 由宿主提供，只有快照和写入方法。沿用面板可订阅的表单。
+          terminalForm,
           describe: binding => ctx.shortcuts.describeBinding(binding),
         }),
       }, PluginSettings)

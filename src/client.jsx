@@ -360,5 +360,5 @@ export function apply(ctx) {
       provideDirectory: openDirectory => ctx.reflect.provide('globalTerminal', { openDirectory }),
     }),
   }, MainTerminal))
-  registerPluginSettings(ctx, store)
+  registerPluginSettings(ctx, store, form)
 }
