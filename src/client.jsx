@@ -1,70 +1,84 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Button, Modal, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconPlusOutlineRegular,
+  Button, Menu, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconPlusOutlineRegular,
   IconSettingsOutlineRegular, IconFullscreenOutlineRegular, IconWindowOutlineRegular,
+  IconTerminalOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { connect } from './connection.js'
-import { defaultKeys, matchKey, resolveKeys } from './keys.js'
+import { useComposerDock } from './dock.js'
+import { matchKey, resolveKeys } from './keys.js'
 import { currentProject, mainSession, sessionCwd, watchSession } from './project.js'
 import { sessionTabs } from './follow.js'
 import { Screen } from './screen.jsx'
+import { createLayoutStore, PositionSelect, registerPluginSettings, TerminalSettings } from './settings.jsx'
 import { ShellIcon, Tabs } from './tabs.jsx'
 import { NewTerminalMenu, useMobileViewport, usePowerline } from './mobile.jsx'
 import './panel.css'
 
 export const inject = ['slots', 'shortcuts', 'sessions', 'workspaces', 'uiResponsive']
-const positions = { top: '上', bottom: '下', left: '左', right: '右' }
-const storeKey = 'dsh-global-terminal.layout'
-const initial = { open: false, position: 'top', height: 300, width: 180, keys: defaultKeys }
-function loadLayout() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(storeKey))
-    return { ...initial, ...saved, keys: { ...defaultKeys, ...saved?.keys } }
-  } catch { return initial }
+
+/** DSH 0.4 使用原生终端图标；0.3 未导出时回退到同尺寸线框符号。 */
+function TerminalIcon({ size = 14 }) {
+  if (IconTerminalOutlineRegular) return <IconTerminalOutlineRegular size={size} />
+  return <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor"
+    strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="2" y="2.5" width="12" height="11" rx="2" />
+    <path d="m5 6.5 2.2 2-2.2 2M8.5 10.5H11" />
+  </svg>
 }
 
-function PositionSelect({ value, change }) {
-  return <select aria-label="标签栏位置" value={value} onChange={event => change(event.target.value)}>
-    {Object.entries(positions).map(([value, label]) => <option key={value} value={value}>标签在{label}</option>)}
-  </select>
+/** 桌面收起态单颗触发器：有可见底栏时融入 `[data-composer-dock]`，否则作为左下角极简胶囊。 */
+function CollapsedTrigger({ dock, tabs, choices, online, settings, toggleLabel, toggleHint, onToggle, onCreate, onSettings }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const triggerRef = useRef(null)
+  useEffect(() => { setMenuOpen(false) }, [dock])
+
+  const items = [
+    ...choices.map(({ kind, name }) => ({
+      id: 'new:' + kind,
+      label: '新建 ' + name,
+      icon: <ShellIcon kind={kind} />,
+      disabled: !online,
+    })),
+    ...(choices.length ? [{ type: 'separator', id: 'settings-sep' }] : []),
+    { id: 'settings', label: '终端设置', icon: <IconSettingsOutlineRegular size={14} />, disabled: !settings },
+  ]
+
+  function handleSelect(id) {
+    setMenuOpen(false)
+    if (id === 'settings') onSettings()
+    else if (id.startsWith('new:')) onCreate(id.slice(4))
+  }
+
+  const trigger = <Menu open={menuOpen} onClose={() => setMenuOpen(false)} portal side="top" align="start"
+    className={dock ? 'dgt-dock-slot' : 'dgt-float-slot'} anchorRef={triggerRef} items={items} onSelect={handleSelect}
+    anchor={<button ref={triggerRef} type="button" className={dock ? 'dgt-dock-trigger' : 'dgt-float'}
+      data-dgt-trigger={dock ? 'dock' : 'float'} data-menu-open={menuOpen || undefined}
+      aria-expanded={false} aria-label={toggleLabel} title={toggleHint} disabled={!online || !settings}
+      onClick={() => { setMenuOpen(false); onToggle() }}
+      onContextMenu={event => {
+        event.preventDefault()
+        if (settings) setMenuOpen(value => !value)
+      }}>
+      <TerminalIcon size={14} />
+      {dock ? <span>终端{tabs.length > 0 && ' (' + tabs.length + ')'}</span>
+        : tabs.length > 0 && <span>{tabs.length}</span>}
+    </button>} />
+
+  return dock ? createPortal(trigger, dock) : trigger
 }
 
-function TerminalSettings({ layout, showPosition, settings, describe, save, close }) {
-  const [draft, setDraft] = useState(layout.keys)
-  const [position, setPosition] = useState(layout.position)
-  const { active, notes } = resolveKeys(settings, draft, describe)
-  const synced = [...active.values()].filter(item => item.scope === 'open')
-  return <Modal open onClose={close} title={showPosition ? '终端设置' : '终端快捷键'} closeLabel="关闭" footer={<>
-    <Button onClick={() => setDraft(defaultKeys)}>恢复默认快捷键</Button>
-    <Button variant="outline" onClick={close}>取消</Button>
-    <Button variant="primary" onClick={() => { save({ keys: draft, position }); close() }}>保存</Button>
-  </>}>
-    <div className="dgt-settings">
-      {showPosition && <label>标签栏位置<PositionSelect value={position} change={setPosition} /></label>}
-      {[{ kind: 'toggle', name: '展开、聚焦或收起终端' }, ...settings.choices].map(({ kind, name }) => <label key={kind}>{name}
-        <input value={draft[kind] ?? ''} spellCheck={false} placeholder="留空禁用"
-          onChange={event => setDraft({ ...draft, [kind]: event.target.value })} />
-      </label>)}
-      <div>收起时也能用新建键。终端聚焦时，Alt + ← / ↑ 切到上一个，Alt + → / ↓ 切到下一个。</div>
-      {synced.length > 0 && <strong>Windows Terminal · 展开时</strong>}
-      {synced.map(({ action, label }) => <div key={label}>{label} · {settings.choices.find(c => c.kind === action)?.name}</div>)}
-      {notes.map((note, index) => <div key={index} role="status">{note}</div>)}
-    </div>
-  </Modal>
-}
-
-function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, session, sessionCwd, watch, project, provideDirectory }) {
+function Panel({ container, store, useTheme, useCommands, useFixedCommands, useMobile, describe, session, sessionCwd, watch, project, provideDirectory }) {
   const root = useRef()
   const screen = useRef()
   const connection = useRef()
   const focusTarget = useRef()
   const [follow] = useState(() => sessionTabs(sessionCwd))
-  const [layout, setLayout] = useState(loadLayout)
+  const { layout, settings } = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const [online, setOnline] = useState(false)
   const [creating, setCreating] = useState(false)
   const [tabs, setTabs] = useState([])
-  const [settings, setSettings] = useState()
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(false)
   const [maximized, setMaximized] = useState(false)
@@ -76,12 +90,14 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, s
   const choices = settings?.choices ?? []
   const { open, height, width } = layout
   const position = mobile ? 'top' : layout.position
+  const desktopCollapsed = !open && !mobile
+  const dock = useComposerDock(container, desktopCollapsed)
   useMobileViewport(root, mobile && open)
   const selected = tabs.find(tab => tab.id === layout.id) ?? tabs[0]
   const vertical = open && (position === 'left' || position === 'right')
   const compact = vertical || mobile
   const keys = useMemo(() => resolveKeys(settings, layout.keys, describe), [settings, layout.keys, describe, commands, fixed])
-  const change = patch => setLayout(previous => ({ ...previous, ...patch }))
+  const change = patch => store.changeLayout(patch)
 
   function focusTerminal() {
     if (document.hasFocus() && !document.activeElement?.matches('.dgt-title')) {
@@ -97,9 +113,6 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, s
     focusTarget.current = undefined
   }, [open, creating, selected?.id])
   useEffect(() => {
-    try { localStorage.setItem(storeKey, JSON.stringify(layout)) } catch { /* 禁用存储时仍可使用当前窗口。 */ }
-  }, [layout])
-  useEffect(() => {
     let firstRoster = true
     const socket = connect(message => {
       switch (message.type) {
@@ -108,12 +121,12 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, s
         case 'roster': {
           follow.reconcile(message.tabs)
           // 会话与终端列表到达顺序不固定。首次恢复优先使用本页记录，重连保留原选择。
-          const saved = firstRoster && layout.open && follow.restore(session())
+          const saved = firstRoster && store.getSnapshot().layout.open && follow.restore(session())
           firstRoster = false
           setTabs(message.tabs)
           if (!message.tabs.length) setMaximized(false)
           // 关闭选中项后固定回退标签的 ID，后续拖动排序不会改变当前终端。
-          setLayout(previous => {
+          store.changeLayout(previous => {
             if (!message.tabs.length) return { ...previous, id: undefined, open: false }
             if (saved) return { ...previous, id: saved }
             if (message.tabs.some(tab => tab.id === previous.id)) return previous
@@ -122,15 +135,15 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, s
           break
         }
         case 'matched':
-          if (follow.finish(message) && message.id) change({ id: message.id })
+          if (follow.finish(message) && message.id) store.changeLayout({ id: message.id })
           break
         case 'created':
           if (message.request !== undefined && !follow.finish(message)) break
           focusTarget.current = message.id
           setCreating(false)
-          change({ id: message.id })
+          store.changeLayout({ id: message.id })
           break
-        case 'preferences': setSettings(message); break
+        case 'preferences': store.setSettings(message); break
         case 'error':
           if (message.request !== undefined && !follow.finish(message)) break
           setCreating(false)
@@ -140,7 +153,7 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, s
     })
     connection.current = socket
     return () => socket.dispose()
-  }, [follow])
+  }, [follow, store])
 
   // 跟随只更换只读屏幕，不走主动选择时的聚焦、新建路径。
   const onSession = useEffectEvent((id, initial, movedTo) => {
@@ -258,6 +271,8 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, s
   const appearance = choices.find(choice => choice.kind === selected?.kind)?.appearance
   const displayError = error || (!online && open ? '正在连接终端…' : '')
   const toggleLabel = (open ? '收起终端' : '展开终端') + (tabs.length ? ' (' + tabs.length + ')' : '')
+  const collapsedHint = [toggleLabel, ...keyLabels('toggle'), '右键新建或设置'].join(' · ')
+  const settingsHint = ['终端设置与快捷键', ...keys.notes].filter(Boolean).join('\n')
   const bar = <div className="dgt-bar">
     <Button size="sm" aria-expanded={open} onClick={toggle} disabled={!open && (!online || !settings)}
       aria-label={toggleLabel} title={[toggleLabel, ...keyLabels('toggle')].join(' · ')}
@@ -277,16 +292,19 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, s
         {maximized ? <IconWindowOutlineRegular size={18} /> : <IconFullscreenOutlineRegular size={18} />}
       </Button>}
       <Button size="sm" disabled={!settings} onClick={() => setEditing(true)}
-        aria-label={compact ? '终端设置' : '快捷键'} title={vertical ? '标签栏位置与快捷键' : keys.notes.join('\n')}>
-        {compact ? <IconSettingsOutlineRegular size={mobile ? 18 : 16} /> : '快捷键'}
+        aria-label="终端设置" title={settingsHint}>
+        <IconSettingsOutlineRegular size={mobile ? 18 : 16} />
       </Button>
     </div>
   </div>
-  return <section ref={root} className="dgt" data-position={position} data-open={open} data-mobile={mobile || undefined}
+  return <section ref={root} className="dgt" data-position={position} data-open={open}
+    data-mobile={mobile || undefined} data-floating={desktopCollapsed && !dock ? 'true' : undefined}
     aria-label="全局终端" style={open ? { height: maximized ? 'var(--dgt-visible)' : height } : undefined}>
     {open && !maximized && separator('horizontal', '调整终端高度')}
-    {!vertical && bar}
-    {editing && <TerminalSettings layout={layout} showPosition={vertical} settings={settings} describe={describe}
+    {desktopCollapsed ? <CollapsedTrigger dock={dock} tabs={tabs} choices={choices} online={online} settings={settings}
+      toggleLabel={toggleLabel} toggleHint={collapsedHint} onToggle={toggle} onCreate={openTerminal}
+      onSettings={() => setEditing(true)} /> : !vertical && bar}
+    {editing && <TerminalSettings layout={layout} settings={settings} describe={describe}
       save={change} close={() => setEditing(false)} />}
     {open && <>
       {displayError && <div className="dgt-message" role="status">{displayError}
@@ -312,13 +330,15 @@ function MainTerminal(props) {
   useLayoutEffect(() => {
     setTarget(document.querySelector('[data-slot="main"]')?.parentElement)
   }, [])
-  return target && createPortal(<Panel {...props} />, target)
+  return target && createPortal(<Panel {...props} container={target} />, target)
 }
 
 export function apply(ctx) {
+  const store = createLayoutStore()
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'global-terminal',
     inject: () => ({
+      store,
       hooks: { commands: ctx.shortcuts.catalog, fixedCommands: ctx.shortcuts.fixedCatalog },
       describe: binding => ctx.shortcuts.describeBinding(binding),
       session: () => mainSession(ctx),
@@ -328,4 +348,5 @@ export function apply(ctx) {
       provideDirectory: openDirectory => ctx.reflect.provide('globalTerminal', { openDirectory }),
     }),
   }, MainTerminal))
+  registerPluginSettings(ctx, store)
 }

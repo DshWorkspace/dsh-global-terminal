@@ -3,6 +3,40 @@
   color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base);
   border-top: 1px solid var(--dsw-alias-border-l3); font-size: 13px;
 }
+/* 桌面收起态不占主内容区高度；无可见底栏时以左下角胶囊锚定在本容器原点。 */
+.dgt[data-open=false]:not([data-mobile]) {
+  height: 0; border-top: 0; overflow: visible; background: transparent;
+}
+.dgt-dock-slot { order: -1; display: inline-flex; flex: none; min-width: 0; }
+.dgt-dock-trigger {
+  display: inline-flex; align-items: center; gap: 5px; box-sizing: border-box;
+  padding: 1px 8px; border: 0; border-radius: var(--dsw-radius-sm);
+  background: transparent; color: var(--dsw-alias-label-tertiary);
+  font-family: inherit; font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  white-space: nowrap; cursor: pointer;
+}
+.dgt-dock-trigger:hover, .dgt-dock-trigger[data-menu-open=true] {
+  background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary);
+}
+.dgt-dock-trigger:disabled { opacity: 0.5; cursor: default; }
+.dgt-dock-trigger svg, .dgt-float svg { width: 14px; height: 14px; flex: none; }
+.dgt-float-slot { position: absolute; left: 10px; bottom: 8px; z-index: 5; display: inline-flex; }
+.dgt-float {
+  display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box;
+  height: 26px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l3); border-radius: 999px;
+  background: var(--dsw-alias-button-floating-fill, var(--dsw-alias-bg-base));
+  color: var(--dsw-alias-label-secondary);
+  box-shadow: var(--dsw-elevation-soft, 0 1px 4px rgb(0 0 0 / 8%));
+  font-family: inherit; font-size: 12px; font-variant-numeric: tabular-nums; line-height: 1;
+  white-space: nowrap; cursor: pointer;
+}
+.dgt-float:hover, .dgt-float[data-menu-open=true] {
+  background: var(--dsw-alias-button-floating-hover, var(--dsw-alias-interactive-bg-hover));
+  color: var(--dsw-alias-label-primary);
+}
+.dgt-float:disabled { opacity: 0.5; cursor: default; }
 .dgt-resize { touch-action: none; z-index: 1; }
 .dgt-resize[aria-orientation=horizontal] { position: absolute; top: -3px; width: 100%; height: 6px; cursor: ns-resize; }
 .dgt-resize[aria-orientation=vertical] { flex: 0 0 6px; margin-inline: -3px; cursor: ew-resize; }
@@ -58,6 +92,9 @@
 .dgt-empty { margin: auto; color: var(--dsw-alias-label-secondary); }
 .dgt-settings { display: grid; gap: 10px; max-height: 56dvh; overflow: auto; font-size: 13px; }
 .dgt-settings label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dgt-plugin-settings { display: grid; gap: 12px; }
+.dgt-plugin-settings .dgt-settings { max-height: none; overflow: visible; }
+.dgt-plugin-actions { display: flex; align-items: center; gap: 8px; }
 .dgt select, .dgt-title, .dgt-settings input, .dgt-settings select {
   background: var(--dsw-alias-bg-base); color: inherit; border: 1px solid var(--dsw-alias-border-l3);
   padding: 4px 6px; border-radius: var(--dsw-radius-sm); font: inherit;
