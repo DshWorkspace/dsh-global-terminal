@@ -37,7 +37,6 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match package version $version" >&2
             exit 1
           fi
-          npm pkg set repository.type=git "repository.url=git+$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           npm run package:plugin
           printf 'archive=dsh-global-terminal-%s.tgz\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Validate release notes

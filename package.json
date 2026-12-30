@@ -45,7 +45,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepack": "npm run build",
-    "package:plugin": "node scripts/package.mjs",
+    "package:plugin": "dsh-plugin-pack",
     "test": "node --test test/*.test.js",
     "test:web": "node test/web.mjs"
   },
@@ -62,6 +62,7 @@
     "@deepseek-ai/dsh-util-workspace-path": "0.4.0-rc.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.1.0-beta.340",
+    "dsh-plugin-tools": "https://codeload.github.com/DshWorkspace/dsh-plugin-tools/tar.gz/ea035daeba2c0792d605ea0a4a8d3b69f9a62a2e",
     "esbuild": "0.27.0",
     "playwright-core": "1.64.1"
   }
