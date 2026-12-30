@@ -343,6 +343,33 @@ async function checkPalette() {
   console.log('Windows Terminal 的 ANSI 配色、OSC 覆盖和重置通过')
 }
 
+async function checkIntenseText() {
+  // Campbell 的白色和亮白色都满足最低对比度，可以独立验证 SGR 1 对颜色和字重的影响。
+  const white = 'rgb(204, 204, 204)'
+  const bright = 'rgb(242, 242, 242)'
+  await command("printf '\\033[1;37mDgtIntense\\033[0m\\n'")
+  const rows = await screen().elementHandle()
+  const expectStyle = (weight, color) => page.waitForFunction(([rows, weight, color]) => {
+    const node = [...rows.querySelectorAll('span')].find(el => el.textContent === 'DgtIntense')
+    if (!node) return false
+    const style = getComputedStyle(node)
+    return style.fontWeight === weight && style.color === color
+  }, [rows, weight, color])
+  await expectStyle('400', bright)
+
+  // 只改配置，不再向 PTY 写入。切换模式和删除配置都应重绘之前输出的文字。
+  const next = structuredClone(settings)
+  for (const [mode, weight, color] of [
+    ['all', '700', bright], ['bold', '700', white], ['none', '400', white], [undefined, '400', bright],
+  ]) {
+    next.profiles.list[1].intenseTextStyle = mode
+    await writeFile(fixture, JSON.stringify(next))
+    await expectStyle(weight, color)
+  }
+  await rows.dispose()
+  console.log('Windows Terminal 强调样式的默认值、四种模式和热更新通过')
+}
+
 async function checkClipboard() {
   if (browser.browserType().name() === 'chromium') await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
   await page.evaluate(() => navigator.clipboard.writeText('DgtPaste'))
@@ -677,6 +704,7 @@ async function checkWeb(url, origin) {
   assert((await screen().textContent()).includes(a), '未在 Alpha 目录启动 WSL')
   console.log('WSL 已启动，PID', pid)
   await checkPalette()
+  await checkIntenseText()
   await checkChineseSelection(page, command)
   await checkClipboard()
   await command('sleep 3 && echo "done=$$"')

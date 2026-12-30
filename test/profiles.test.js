@@ -25,6 +25,15 @@ const settings = {
 const source = settings => ({ settings, appearance: async id => ({ fontFamily: 'font ' + id }) })
 const free = () => ({ conflicts: [] })
 
+test('Windows Terminal 强调样式按 profile 覆盖，未指定的 shell 继承默认配置', async () => {
+  const { profiles } = await profilesOf(source({ profiles: {
+    defaults: { intenseTextStyle: 'bold' },
+    list: [pwsh, { ...wsl, intenseTextStyle: 'none' }],
+  } }))
+  assert.equal(profiles.pwsh.appearance.intenseTextStyle, 'bold')
+  assert.equal(profiles.wsl.appearance.intenseTextStyle, 'none')
+})
+
 test('可见索引、默认 profile 和显式解绑共同决定新建和切换动作', async () => {
   const result = await profilesOf(source(settings))
   assert.deepEqual(result.bindings, { 'ctrl+t': 'pwsh', 'ctrl+shift+t': 'wsl', 'alt+right': 'nextTab' })

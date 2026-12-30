@@ -231,6 +231,10 @@ export function Screen({ host, connection, tab, appearance, theme, mobile, symbo
     term.options.fontFamily = [family && JSON.stringify(family), theme.fontFamilies.terminal, symbols,
       'ui-monospace, Consolas', navigator.platform.startsWith('Win') && '"Microsoft YaHei"', 'monospace'].filter(Boolean).join(', ')
     term.options.fontSize = theme.fontSizes.terminal
+    // Windows Terminal 默认只提亮 SGR 1。保留 xterm 的强调标记，分别控制字重和 ANSI 亮色。
+    const intense = appearance?.intenseTextStyle ?? 'bright'
+    term.options.fontWeightBold = intense === 'bold' || intense === 'all' ? 'bold' : term.options.fontWeight
+    term.options.drawBoldTextInBrightColors = intense === 'bright' || intense === 'all'
     const style = getComputedStyle(host.current)
     palette.update(style.backgroundColor, style.color, appearance?.ansi)
     measure()

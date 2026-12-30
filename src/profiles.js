@@ -64,7 +64,10 @@ export async function profilesOf(source) {
   const profiles = {}
   for (const [kind, name] of [['pwsh', 'PowerShell 7'], ['wsl', 'WSL']]) {
     const profile = chosen.get(kind)
-    const appearance = profile && await source.appearance(profile.guid ?? profile.name)
+    const appearance = profile && {
+      ...await source.appearance(profile.guid ?? profile.name),
+      intenseTextStyle: profile.intenseTextStyle ?? settings.profiles?.defaults?.intenseTextStyle,
+    }
     profiles[kind] = {
       name: profile?.name ?? name, appearance,
       directory: profile?.startingDirectory ?? settings.profiles?.defaults?.startingDirectory,
