@@ -546,13 +546,15 @@ async function checkWeb(url, origin) {
   assert(await page.locator('[data-composer-dock]').evaluate(dock => {
     const button = dock.querySelector('[data-dgt-trigger="dock"]')
     if (!button) return false
+    const dockBox = dock.getBoundingClientRect()
     const box = button.getBoundingClientRect()
+    if (dockBox.width < 500 || Math.abs(box.left - dockBox.left) > 2) return false
     const siblings = [...dock.children].filter(child => !child.contains(button) && child.getClientRects().length > 0)
     return siblings.every(node => {
       const other = node.getBoundingClientRect()
       return box.right <= other.left + 1
     })
-  }), '收起入口应位于对话底栏最左侧且不与统计项重叠')
+  }), '收起入口应左对齐于对话底栏最左侧且不与统计项重叠')
   if (await page.getByText('Plugins', { exact: true }).count()) {
     await page.getByText('Plugins', { exact: true }).first().click()
     await page.locator('[data-dgt-trigger="float"]').waitFor()
