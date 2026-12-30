@@ -7,6 +7,7 @@ import { createWindowsTerminalSettingsReader } from 'dsh-terminal-sync/windows-t
 import { launch } from './launch.js'
 import { directoryName, projectKind, projectPath, projectTab, startDirectory, wslDistribution } from './directories.js'
 import { profilesOf } from './profiles.js'
+import { defaultKeys } from './keys.js'
 import { limits, route } from './protocol.js'
 
 // 作为组合包的一行时，DSH 只检查外层包。创建底栏、监听连接或启动进程前仍需验证宿主。
@@ -14,6 +15,8 @@ assertBundlePlatform(pkg.dsh.bundle.platforms, process.platform)
 
 export const inject = ['webServer', 'subprocess']
 export const Config = z.object({
+  position: z.union(['top', 'bottom', 'left', 'right']).default('top').volatile(),
+  ...Object.fromEntries(Object.entries(defaultKeys).map(([key, value]) => [key, z.string().default(value).volatile()])),
   settingsPath: z.string().default('').description('Windows Terminal settings.json 的 WSL 路径，留空自动查找').volatile(),
 })
 

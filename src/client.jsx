@@ -7,7 +7,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { connect } from './connection.js'
 import { useCollapsedPlacement } from './dock.js'
-import { matchKey, resolveKeys } from './keys.js'
+import { defaultKeys, matchKey, resolveKeys } from './keys.js'
 import { currentProject, mainSession, sessionCwd, watchSession } from './project.js'
 import { sessionTabs } from './follow.js'
 import { Screen } from './screen.jsx'
@@ -16,7 +16,7 @@ import { ShellIcon, Tabs } from './tabs.jsx'
 import { NewTerminalMenu, useMobileViewport, usePowerline } from './mobile.jsx'
 import './panel.css'
 
-export const inject = ['slots', 'shortcuts', 'sessions', 'workspaces', 'uiResponsive']
+export const inject = ['slots', 'shortcuts', 'sessions', 'workspaces', 'uiResponsive', 'configForms']
 
 /** DSH 0.4 使用原生终端图标；0.3 未导出时回退到同尺寸线框符号。 */
 function TerminalIcon({ size = 14 }) {
@@ -70,7 +70,7 @@ function CollapsedTrigger({ mode, dock, triggerRef, tabs, choices, online, setti
   return mode === 'dock' && dock ? createPortal(trigger, dock) : trigger
 }
 
-function Panel({ container, store, useTheme, useCommands, useFixedCommands, useMobile, describe, session, sessionCwd, watch, project, provideDirectory }) {
+function Panel({ container, store, form, useTheme, useCommands, useFixedCommands, useMobile, describe, session, sessionCwd, watch, project, provideDirectory }) {
   const root = useRef()
   const triggerRef = useRef(null)
   const screen = useRef()
@@ -91,14 +91,23 @@ function Panel({ container, store, useTheme, useCommands, useFixedCommands, useM
   const fixed = useFixedCommands(value => value)
   const choices = settings?.choices ?? []
   const { open, height, width } = layout
-  const position = mobile ? 'top' : layout.position
+  const profile = useSyncExternalStore(fn => form.subscribe(fn), () => form.getSnapshot())
+  const position = mobile ? 'top' : profile.value?.position ?? 'top'
+  const shortcuts = useMemo(() => Object.fromEntries(Object.entries(defaultKeys).map(([key, initial]) =>
+    [key, profile.value?.[key] ?? initial])), [profile.value])
+  async function moveTabs(value) {
+    try {
+      if (await form.set('position', value)) return
+    } catch {}
+    setError('标签栏位置保存失败')
+  }
   const desktopCollapsed = !open && !mobile
   const { mode, dock } = useCollapsedPlacement(container, triggerRef, desktopCollapsed, tabs.length)
   useMobileViewport(root, mobile && open)
   const selected = tabs.find(tab => tab.id === layout.id) ?? tabs[0]
   const vertical = open && (position === 'left' || position === 'right')
   const compact = vertical || mobile
-  const keys = useMemo(() => resolveKeys(settings, layout.keys, describe), [settings, layout.keys, describe, commands, fixed])
+  const keys = useMemo(() => resolveKeys(settings, shortcuts, describe), [settings, shortcuts, describe, commands, fixed])
   const change = patch => store.changeLayout(patch)
 
   function focusTerminal() {
@@ -288,7 +297,7 @@ function Panel({ container, store, useTheme, useCommands, useFixedCommands, useM
         icon={vertical ? <ShellIcon kind={kind} /> : <IconPlusOutlineRegular size={14} />}
         onClick={() => openTerminal(kind)}>{!vertical && name}</Button>)}
     <div className="dgt-tools">
-      {open && !compact && <PositionSelect value={position} change={position => change({ position })} />}
+      {open && !compact && <PositionSelect value={position} disabled={!profile.writable} change={moveTabs} />}
       {mobile && open && <Button aria-label={maximized ? '还原终端' : '最大化终端'}
         onPointerDown={event => event.preventDefault()} onClick={() => setMaximized(value => !value)}>
         {maximized ? <IconWindowOutlineRegular size={18} /> : <IconFullscreenOutlineRegular size={18} />}
@@ -306,8 +315,8 @@ function Panel({ container, store, useTheme, useCommands, useFixedCommands, useM
     {desktopCollapsed ? <CollapsedTrigger mode={mode} dock={dock} triggerRef={triggerRef} tabs={tabs} choices={choices}
       online={online} settings={settings} toggleLabel={toggleLabel} toggleHint={collapsedHint}
       onToggle={toggle} onCreate={openTerminal} onSettings={() => setEditing(true)} /> : !vertical && bar}
-    {editing && <TerminalSettings layout={layout} settings={settings} describe={describe}
-      save={change} close={() => setEditing(false)} />}
+    {editing && <TerminalSettings form={form} settings={settings} describe={describe}
+      close={() => setEditing(false)} />}
     {open && <>
       {displayError && <div className="dgt-message" role="status">{displayError}
         {error && <button onClick={() => { connection.current.attach(); setError('') }}>重新连接</button>}</div>}
@@ -337,10 +346,11 @@ function MainTerminal(props) {
 
 export function apply(ctx) {
   const store = createLayoutStore()
+  const form = ctx.configForms.get('dsh-global-terminal')
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'global-terminal',
     inject: () => ({
-      store,
+      store, form,
       hooks: { commands: ctx.shortcuts.catalog, fixedCommands: ctx.shortcuts.fixedCatalog },
       describe: binding => ctx.shortcuts.describeBinding(binding),
       session: () => mainSession(ctx),

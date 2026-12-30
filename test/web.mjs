@@ -18,7 +18,8 @@ import { checkMobile, phone } from './mobile.mjs'
 
 const runtime = resolve('.runtime')
 const home = await mkdtemp(join(runtime, 'web-'))
-process.env.TMPDIR = home
+// Chromium 的临时 socket 路径长度有限。浏览器资料目录直接放在项目测试目录。
+process.env.TMPDIR = runtime
 const dsh = process.env.DSH_BIN ?? 'dsh'
 const tmp = join(home, 'tmp')
 const a = join(home, 'alpha')
@@ -487,7 +488,7 @@ try {
   browser = edge?.browser ?? await (process.env.FIREFOX_BIN ? firefox : chromium).launch({
     // 无头 Firefox 可能报告没有指针，DSH 会隐藏收起项目的悬停操作。桌面测试用精确指针和悬停。
     firefoxUserPrefs: { 'dom.events.testing.asyncClipboard': true, 'ui.primaryPointerCapabilities': 6, 'ui.allPointerCapabilities': 6 },
-    executablePath: process.env.FIREFOX_BIN || process.env.CHROMIUM_BIN, env,
+    executablePath: process.env.FIREFOX_BIN || process.env.CHROMIUM_BIN, env: { ...env, TMPDIR: runtime },
   })
   console.log(browser.browserType().name(), browser.version(), [...plugins.keys()].join(' + '))
   await checkWeb(url, origin)
@@ -572,13 +573,29 @@ async function checkWeb(url, origin) {
     await page.locator('[data-plugin-package="dsh-global-terminal"] button').first().click()
     const detail = page.locator('[data-plugin-detail="dsh-global-terminal"]')
     await detail.locator('.dgt-plugin-settings').waitFor()
+    const mirror = await browser.newPage({ locale: 'en-US' })
+    await mirror.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
+    await mirror.addInitScript(() => localStorage.setItem('dsh-global-terminal.layout',
+      JSON.stringify({ position: 'right', keys: { toggle: 'ctrl+alt+7' } })))
+    await mirror.goto(url)
+    const positionOnMirror = position => mirror.locator('.dgt[data-position="' + position + '"]').waitFor({ state: 'attached' })
+    await positionOnMirror('top')
     await detail.getByRole('combobox', { name: '标签栏位置' }).selectOption('bottom')
+    const toggleKey = detail.getByLabel('展开、聚焦或收起终端')
+    const originalKey = await toggleKey.inputValue()
+    await toggleKey.fill('alt+8')
     await detail.getByRole('button', { name: '保存' }).click()
     await detail.getByText('已保存').waitFor()
+    await positionOnMirror('bottom')
+    await mirror.locator('[data-dgt-trigger][title*="Alt+8"]').waitFor()
     assert.equal(await panel.getAttribute('data-position'), 'bottom')
+    await toggleKey.fill(originalKey)
     await detail.getByRole('combobox', { name: '标签栏位置' }).selectOption('top')
     await detail.getByRole('button', { name: '保存' }).click()
-    assert.equal(await panel.getAttribute('data-position'), 'top')
+    await page.locator('.dgt[data-position="top"]').waitFor({ state: 'attached' })
+    await positionOnMirror('top')
+    await mirror.close()
+    await page.bringToFront()
     await page.getByRole('tree').locator('[data-row-key="session:' + alpha + '"]').click()
     await page.locator('.dgt [data-dgt-trigger="corner"]').waitFor()
   }
@@ -740,6 +757,7 @@ async function checkWeb(url, origin) {
       await dialog.getByRole('combobox', { name: '标签栏位置' }).selectOption(side)
       await dialog.getByRole('button', { name: '保存' }).click()
     }
+    await page.locator('.dgt[data-position="' + side + '"]').waitFor()
     await focused()
     assert.equal(await active.textContent(), before)
     await page.keyboard.press('Alt+' + key)
@@ -803,6 +821,7 @@ async function checkWeb(url, origin) {
   // Edge 会节流后台页面的鼠标拖放和动画帧，先把实际操作的窗口切回前台。
   await page.bringToFront()
   await panel.locator('select').selectOption('right')
+  for (const owner of [page, other]) await owner.locator('.dgt[data-position="right"]').waitFor()
   await dragTab(tabs.first(), tabs.last())
   await checkTab(other.locator('.dgt'), 2, '跨窗口名称')
   await dragTab(tabs.last(), tabs.first())
