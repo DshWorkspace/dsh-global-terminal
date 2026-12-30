@@ -257,12 +257,15 @@ async function checkScroll() {
   await last.waitFor()
 }
 
-async function checkInput() {
-  await page.keyboard.press('Control+/')
+async function checkChatShortcuts() {
+  await chatInput().press('Control+/')
   const shortcuts = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
   await shortcuts.waitFor()
   await page.keyboard.press('Escape')
   await shortcuts.waitFor({ state: 'hidden' })
+}
+
+async function checkInput() {
   await focused()
   // xterm 重绘时会替换光标单元格，在同一帧内取当前节点和样式。
   await page.waitForFunction(() => {
@@ -271,8 +274,15 @@ async function checkInput() {
     const style = getComputedStyle(cursor)
     return style.getPropertyValue('--terminal-cursor') && style.animationName === 'terminal-cursor-blink'
   })
+  // 模拟输入法在 Shift 松开前直接提交英文。用 shell 输出同时检查漏发和重复提交。
+  await page.keyboard.type("printf 'Shift<%s>\\n' ")
+  await page.keyboard.down('Shift')
+  await page.keyboard.insertText('git')
+  await page.keyboard.up('Shift')
+  await page.keyboard.press('Enter')
+  await output(/Shift<git>/)
   await checkIme()
-  console.log('DSH 快捷键、光标动画、输入法组合和延迟提交通过')
+  console.log('DSH 快捷键、光标动画、Shift 上屏、输入法组合和延迟提交通过')
 }
 
 async function checkIme(whileComposing) {
@@ -320,19 +330,21 @@ async function checkPalette() {
 async function checkClipboard() {
   if (browser.browserType().name() === 'chromium') await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
   await page.evaluate(() => navigator.clipboard.writeText('DgtPaste'))
-  // 验证 shell 收到 Ctrl+A 的原始字节，不依赖用户的行编辑键位。
-  await command("printf 'Dgt%s\\n' Ready; read -r key; printf 'DgtKey<%d>\\n' \"'$key\"")
+  // 验证终端聚焦时 Ctrl+A 和 Ctrl+/ 的原始字节，不依赖用户的行编辑键位。
+  await command("printf 'Dgt%s\\n' Ready; read -r keys; printf '%s' \"$keys\" | od -An -tx1")
   await output(/DgtReady/)
   await page.keyboard.press('Control+a')
+  await page.keyboard.press('Control+/')
   await page.keyboard.press('Enter')
-  await output(/DgtKey<1>/)
+  const controls = /DgtReady[\s\S]*01 1f/
+  await output(controls)
   // 按 DSH 终端约定把全选事件发给输入框，复制应同时包含命令前后的两行输出。
   const keyboard = page.locator('[data-global-screen] textarea:focus')
   assert(await keyboard.evaluate(input => input.matches('[data-terminal-input]')))
   await keyboard.dispatchEvent('dsh-terminal-select-all', { bubbles: false })
   await page.keyboard.press('Control+c')
   const selection = await page.evaluate(() => navigator.clipboard.readText())
-  assert.match(selection, /DgtReady[\s\S]*DgtKey<1>/)
+  assert.match(selection, controls)
 
   await page.locator('[data-global-screen] .xterm-screen').click()
   await page.locator('[data-global-screen] .xterm-selection > div').first().waitFor({ state: 'detached' })
@@ -373,7 +385,7 @@ async function checkClipboard() {
   await page.keyboard.press('Enter')
   await output(/paste<DgtClipboard_menu>/)
   assert(await rows.evaluate(node => node.isConnected), '取消粘贴行不应重载终端')
-  console.log('Ctrl+A 透传、终端全选、选区复制、连续粘贴和无选区取消输入通过')
+  console.log('Ctrl+A 和 Ctrl+/ 透传、终端全选、选区复制、连续粘贴和无选区取消输入通过')
 }
 
 async function rename(tab, initial, value, key = 'Enter') {
@@ -627,9 +639,11 @@ async function checkWeb(url, origin) {
     }
   })
   assert.deepEqual(modalChecks, { typed: true, ordinary: 0, shortcut: true, guarded: true })
+  await checkChatShortcuts()
   await page.keyboard.press('Alt+Backquote')
   await checkTab(panel, 1, 'alpha')
   assert.notEqual(await checkToggleIcon(panel, true), collapsedIcon)
+  await checkChatShortcuts()
   await refocusFrom(chatInput())
   assert.deepEqual(await sidebar.boundingBox(), sidebarBox)
   const main = await page.locator('[data-slot="main"]').locator('..').boundingBox()
