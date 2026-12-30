@@ -80,9 +80,9 @@ export function apply(ctx, config) {
   })
   const changed = () => broadcast(roster())
   const preferences = () => {
-    const { profiles, bindings } = configuration
+    const { profiles, bindings, wordSeparator } = configuration
     const choices = Object.entries(profiles).map(([kind, { name, appearance }]) => ({ kind, name, appearance }))
-    return { type: 'preferences', choices, bindings, openDirectory: true, followSession: true }
+    return { type: 'preferences', choices, bindings, wordSeparator, openDirectory: true, followSession: true }
   }
   async function refresh() {
     let next

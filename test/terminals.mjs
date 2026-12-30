@@ -1,5 +1,16 @@
 import assert from 'node:assert/strict'
 
+/** 触发 xterm 的复制处理，不读取或改写系统剪贴板。 */
+export function copySelection(screen) {
+  return screen.locator('textarea').evaluate(input => {
+    const clipboardData = new DataTransfer()
+    const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData })
+    input.dispatchEvent(event)
+    return clipboardData.getData('text/plain')
+  })
+}
+
 /** 从实际显示的字形位置拖选，避免用终端列宽计算鼠标坐标而漏掉文字本身的偏移。 */
 export async function checkChineseSelection(page, command) {
   const screen = page.locator('[data-global-screen]')
@@ -15,14 +26,7 @@ export async function checkChineseSelection(page, command) {
     await page.mouse.down()
     await page.mouse.move(right - 1, y)
     await page.mouse.up()
-    const copied = await screen.locator('textarea').evaluate(input => {
-      const clipboardData = new DataTransfer()
-      const event = new ClipboardEvent('copy', { bubbles: true, cancelable: true })
-      Object.defineProperty(event, 'clipboardData', { value: clipboardData })
-      input.dispatchEvent(event)
-      return clipboardData.getData('text/plain')
-    })
-    assert.equal(copied, text)
+    assert.equal(await copySelection(screen), text)
     const box = await screen.locator('.xterm-selection > div').first().boundingBox()
     assert(Math.abs(box.x - left) < 1 && Math.abs(box.x + box.width - right) < 1,
       JSON.stringify({ text, left, right, box }))

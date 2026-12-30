@@ -327,7 +327,8 @@ function Panel({ container, store, form, useTheme, useCommands, useFixedCommands
           {creating && <div className="dgt-empty">正在启动终端…</div>}
           {!selected && online && !creating && <div className="dgt-empty">选择终端类型新建标签</div>}
           {selected && online && !creating && <Screen key={selected.id} host={screen} connection={connection.current}
-            tab={selected} appearance={appearance} theme={theme} mobile={mobile} symbols={symbols} />}
+            tab={selected} appearance={appearance} wordSeparator={settings?.wordSeparator}
+            theme={theme} mobile={mobile} symbols={symbols} />}
           {selected && selected.state !== 'running' && <div className="dgt-message">终端已退出 · {selected.exitCode ?? '启动失败'}</div>}
         </div>
       </div>

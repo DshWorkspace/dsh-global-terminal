@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { projectKind, startDirectory } from '../src/directories.js'
-import { profilesOf } from '../src/profiles.js'
+import { profileFonts, profilesOf } from '../src/profiles.js'
 import { defaultKeys, matchKey, resolveKeys } from '../src/keys.js'
 
 const pwsh = { name: 'PowerShell 7', guid: '{ps}', source: 'Windows.Terminal.PowershellCore' }
@@ -24,6 +24,22 @@ const settings = {
 }
 const source = settings => ({ settings, appearance: async id => ({ fontFamily: 'font ' + id }) })
 const free = () => ({ conflicts: [] })
+
+test('Windows Terminal 字体按顺序补缺字，保留引号内的逗号、空格和转义字符', () => {
+  assert.deepEqual(profileFonts('DejaVu Sans Mono for Powerline, WenQuanYi Zen Hei Mono'),
+    ['DejaVu Sans Mono for Powerline', 'WenQuanYi Zen Hei Mono'])
+  assert.deepEqual(profileFonts(` ,  Font   1 , "Font,  2", 'Font 3', A\\,B, C\\"D, `),
+    ['Font 1', 'Font,  2', 'Font 3', 'A,B', 'C"D'])
+  assert.deepEqual(profileFonts(), [])
+})
+
+test('双击选词使用 WT 全局分隔符，显式空串只保留空格', async () => {
+  const { wordSeparator } = await profilesOf(source(settings))
+  for (const c of ' /\\-.:|│') assert(wordSeparator.includes(c))
+  assert(!wordSeparator.includes('_'))
+  assert.equal((await profilesOf(source({ ...settings, wordDelimiters: '_' }))).wordSeparator, ' _')
+  assert.equal((await profilesOf(source({ ...settings, wordDelimiters: '' }))).wordSeparator, ' ')
+})
 
 test('Windows Terminal 强调样式按 profile 覆盖，未指定的 shell 继承默认配置', async () => {
   const { profiles } = await profilesOf(source({ profiles: {

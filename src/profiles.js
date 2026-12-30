@@ -51,6 +51,34 @@ function find(list, id) {
   return typeof id === 'string' && list.find(p => p.name === id || p.guid?.toLowerCase() === id.toLowerCase())
 }
 
+/** Windows Terminal 的 font.face 允许给名称加引号，反斜杠转义下一个字符。 */
+export function profileFonts(face = '') {
+  const names = []
+  let name = ''
+  let quote = ''
+  let space = false
+  // 转义字符作为整体处理，只有引号外的逗号和空格参与分隔。
+  for (const [token, escaped] of face.matchAll(/\\(.)|./gsu)) {
+    if (token === quote) {
+      quote = ''
+    } else if (!quote && (token === '"' || token === "'")) {
+      quote = token
+    } else if (!quote && token === ',') {
+      if (name) names.push(name)
+      name = ''
+      space = false
+    } else if (!quote && token === ' ') {
+      space = Boolean(name)
+    } else {
+      if (space) name += ' '
+      name += escaped ?? token
+      space = false
+    }
+  }
+  if (name && !quote) names.push(name)
+  return names
+}
+
 /** 只投影受支持的普通 shell，保留原始可见索引，不能误将管理员配置当作普通终端启动。 */
 export async function profilesOf(source) {
   const settings = source?.settings ?? {}
@@ -83,5 +111,8 @@ export async function profilesOf(source) {
     if (kind && target === chosen.get(kind)) bindings[key] = kind
     else if (action.profile == null && action.index == null && !preferred) bindings[key] = 'wsl'
   }
-  return { profiles, bindings }
+  // WT 将空白独立视为边界。显式空串也要传入空格，否则 xterm 会恢复自己的默认标点。
+  const delimiters = settings.wordDelimiters ?? " /\\()\"'-.,:;<>~!@#$%^&*|+=[]{}?│"
+  const wordSeparator = delimiters.includes(' ') ? delimiters : ' ' + delimiters
+  return { profiles, bindings, wordSeparator }
 }

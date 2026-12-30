@@ -13,7 +13,7 @@ import WebSocket from 'ws'
 import { route } from '../src/protocol.js'
 import { pathToFileURL } from 'node:url'
 import pkg from '../package.json' with { type: 'json' }
-import { checkChineseSelection, checkTerminals } from './terminals.mjs'
+import { checkChineseSelection, checkTerminals, copySelection } from './terminals.mjs'
 import { checkMobile, phone } from './mobile.mjs'
 
 const runtime = resolve('.runtime')
@@ -32,7 +32,7 @@ const settings = {
   profiles: { list: [
     { guid: '{ps}', name: 'PowerShell 7', source: 'Windows.Terminal.PowershellCore', font: { face: 'PowerShell Fixture' } },
     { guid: '{arch}', name: 'ArchWSL', source: 'Windows.Terminal.Wsl', startingDirectory: b,
-      font: { face: 'WSL Fixture' }, colorScheme: 'Campbell', background: '#454545' },
+      font: { face: 'WSL Fixture, "中文 Fixture"' }, colorScheme: 'Campbell', background: '#454545' },
   ] },
   actions: [
     { id: 'power', command: { action: 'newTab', index: 0 } },
@@ -399,8 +399,8 @@ async function checkClipboard() {
   await page.keyboard.press('Control+c')
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), selection)
 
-  await command("printf 'Dgt%s\\n' Clipboard")
-  const line = await screen().locator(':scope > div').filter({ hasText: /^DgtClipboard\s*$/u }).boundingBox()
+  await command("printf 'Dgt%s/file.txt\\n' Clipboard")
+  const line = await screen().locator(':scope > div').filter({ hasText: /^DgtClipboard\/file\.txt\s*$/u }).boundingBox()
   // 保留一段尚未提交的输入，确认复制没有同时向 shell 发送中断。
   await page.keyboard.insertText('echo cancel-')
   await page.mouse.dblclick(line.x + 20, line.y + line.height / 2)
@@ -696,7 +696,7 @@ async function checkWeb(url, origin) {
   await checkScroll()
   await checkTerminals(page, Boolean(syncPack))
   await checkInput()
-  assert.match(await screen().evaluate(rows => getComputedStyle(rows).fontFamily), /^"WSL Fixture",/)
+  assert.match(await screen().evaluate(rows => getComputedStyle(rows).fontFamily), /^"WSL Fixture", "中文 Fixture",/)
   await checkSidebarResize()
   await command('export PROBE=177; echo "PID=$$ val=$PROBE"; pwd')
   await output(/PID=\d+ val=177/)
@@ -853,12 +853,19 @@ async function checkWeb(url, origin) {
   await output(new RegExp('resumed=' + pid + ':177'))
   console.log('四边布局、四向切换、刷新后后台输出和原进程输入通过')
   settings.profiles.list[1].background = '#112233'
+  settings.wordDelimiters = '_'
   settings.keybindings.push({ keys: 'alt+q', id: 'default' })
   await writeFile(fixture, JSON.stringify(settings))
   await page.waitForFunction(() => {
     const node = document.querySelector('[data-global-screen]')
     return node && getComputedStyle(node).backgroundColor === 'rgb(17, 34, 51)'
   })
+  // 去掉默认的路径分隔符，双击应跨过斜杠和点，在下划线处停下。
+  await command("printf 'src/file.txt_suffix\\n'")
+  const path = await screen().locator(':scope > div').filter({ hasText: /^src\/file\.txt_suffix\s*$/u }).boundingBox()
+  await page.mouse.dblclick(path.x + 10, path.y + path.height / 2)
+  assert.equal(await copySelection(page.locator('[data-global-screen]')), 'src/file.txt')
+  await panel.locator('.xterm-screen').click()
   await page.keyboard.press('Alt+q')
   await checkTab(panel, 3, 'beta')
   await command('echo "hot=$$"')

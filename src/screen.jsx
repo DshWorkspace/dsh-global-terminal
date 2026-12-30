@@ -6,6 +6,7 @@ import { observeTerminalCursor } from '@deepseek-ai/dsh-client-ui-sidebar-termin
 import screenStyles from 'screen-styles'
 import { TerminalTheme } from 'terminal-theme'
 import { limits } from './protocol.js'
+import { profileFonts } from './profiles.js'
 import { MobileKeys } from './mobile-keys.jsx'
 
 // 只解析一次静态样式。xterm 会把与实例绑定的尺寸、主题和动画写入自己的屏幕。
@@ -51,7 +52,7 @@ function observeScrollback(term) {
 }
 
 /** 屏幕挂载只请求当前进程的快照，标签切换不创建 shell。 */
-export function Screen({ host, connection, tab, appearance, theme, mobile, symbols }) {
+export function Screen({ host, connection, tab, appearance, wordSeparator, theme, mobile, symbols }) {
   const live = useRef()
   useLayoutEffect(() => {
     const container = host.current
@@ -224,13 +225,14 @@ export function Screen({ host, connection, tab, appearance, theme, mobile, symbo
 
   useLayoutEffect(() => {
     const { term, palette, measure } = live.current
-    const family = appearance?.fontFamily
+    const fonts = profileFonts(appearance?.fontFamily)
     // Windows 的 monospace 可能用新宋体补汉字。WebView2 对它的 Canvas 测宽与 DOM
     // 排版不一致，导致文字逐字偏离终端列。仅在 Windows 等宽字体之后补中文，
     // 避免缺少 Consolas 的其他平台用微软雅黑绘制英文。
-    term.options.fontFamily = [family && JSON.stringify(family), theme.fontFamilies.terminal, symbols,
+    term.options.fontFamily = [...fonts.map(name => JSON.stringify(name)), theme.fontFamilies.terminal, symbols,
       'ui-monospace, Consolas', navigator.platform.startsWith('Win') && '"Microsoft YaHei"', 'monospace'].filter(Boolean).join(', ')
     term.options.fontSize = theme.fontSizes.terminal
+    term.options.wordSeparator = wordSeparator
     // Windows Terminal 默认只提亮 SGR 1。保留 xterm 的强调标记，分别控制字重和 ANSI 亮色。
     const intense = appearance?.intenseTextStyle ?? 'bright'
     term.options.fontWeightBold = intense === 'bold' || intense === 'all' ? 'bold' : term.options.fontWeight
@@ -238,7 +240,7 @@ export function Screen({ host, connection, tab, appearance, theme, mobile, symbo
     const style = getComputedStyle(host.current)
     palette.update(style.backgroundColor, style.color, appearance?.ansi)
     measure()
-  }, [appearance, theme, symbols, connection, tab.id])
+  }, [appearance, wordSeparator, theme, symbols, connection, tab.id])
   return <>
     <div ref={host} data-global-screen="" data-terminal-input="" style={{ backgroundColor: appearance?.background, color: appearance?.foreground }} />
     {mobile && tab.state === 'running' && <MobileKeys send={(key, repeat) => live.current?.inputKey(key, repeat)} />}
