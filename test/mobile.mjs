@@ -49,7 +49,7 @@ async function checkSymbols(cdp) {
   assert(fonts.some(font => font.isCustomFont && font.familyName === 'PowerlineSymbols' && font.glyphCount === 4), JSON.stringify(fonts))
 }
 
-export async function checkMobile(page, command, checkIme) {
+export async function checkMobile(page, command, checkIme, checkToggleIcon) {
   const cdp = await page.context().newCDPSession(page)
   const panel = page.locator('.dgt')
   const rows = panel.locator('.xterm-rows')
@@ -58,7 +58,9 @@ export async function checkMobile(page, command, checkIme) {
   const ready = () => keyboard.waitFor({ state: 'attached' })
   const output = pattern => rows.filter({ hasText: pattern }).waitFor()
   const key = name => panel.locator('.dgt-keys').getByRole('button', { name, exact: true })
+  const collapsedIcon = await checkToggleIcon(panel, false)
   await panel.getByRole('button', { name: '展开终端' }).tap()
+  assert.notEqual(await checkToggleIcon(panel, true), collapsedIcon)
   await ready()
   await command("touch MobileFile.txt; printf '\\uE0B0\\uE0B1\\uE0B2\\uE0B3\\n'")
   await output(/\ue0b0\ue0b1\ue0b2\ue0b3/u)

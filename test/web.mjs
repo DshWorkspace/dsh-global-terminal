@@ -408,6 +408,16 @@ async function checkTab(panel, number, title) {
   assert.equal(await row.getByRole('button', { name: '关闭终端 ' + number }).textContent(), String(number))
 }
 
+async function checkToggleIcon(panel, expanded) {
+  const toggle = panel.getByRole('button', { name: expanded ? /^收起终端/ : /^展开终端/ })
+  const icon = toggle.locator('svg')
+  await icon.waitFor()
+  const box = await icon.boundingBox()
+  assert(box && box.width > 0 && box.height > 0)
+  assert(!/[⌃⌄]/u.test(await toggle.textContent()))
+  return icon.evaluate(node => node.innerHTML)
+}
+
 async function checkBadges(panel) {
   const tab = panel.getByRole('tab').first()
   const close = panel.getByRole('button', { name: '关闭终端 1' })
@@ -512,12 +522,13 @@ async function checkWeb(url, origin) {
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort())
   await page.goto(url)
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  if (mobile) return checkMobile(page, command, checkIme)
+  if (mobile) return checkMobile(page, command, checkIme, checkToggleIcon)
   const panel = page.locator('.dgt')
   const tabs = panel.getByRole('tab')
   const active = panel.locator('[role=tab][aria-selected=true]')
   const sidebar = page.locator('[data-slot="sidebar"]').locator('..')
   await panel.getByRole('button', { name: 'ArchWSL' }).waitFor()
+  const collapsedIcon = await checkToggleIcon(panel, false)
   await panel.getByText('快捷键', { exact: true }).click()
   // DSH 只在 Web Windows 注册 Ctrl+Alt+N，Linux 下这个组合仍由同步的配置提供。
   const windows = await page.evaluate(() => navigator.platform.startsWith('Win'))
@@ -554,6 +565,7 @@ async function checkWeb(url, origin) {
   assert.deepEqual(modalChecks, { typed: true, ordinary: 0, shortcut: true, guarded: true })
   await page.keyboard.press('Alt+Backquote')
   await checkTab(panel, 1, 'alpha')
+  assert.notEqual(await checkToggleIcon(panel, true), collapsedIcon)
   await refocusFrom(chatInput())
   assert.deepEqual(await sidebar.boundingBox(), sidebarBox)
   const main = await page.locator('[data-slot="main"]').locator('..').boundingBox()
@@ -687,6 +699,7 @@ async function checkWeb(url, origin) {
     const tab = await tabs.first().boundingBox()
     const body = await panel.locator('.dgt-pane').boundingBox()
     assert({ left: tab.x < body.x, right: tab.x > body.x, top: tab.y < body.y, bottom: tab.y > body.y }[side])
+    assert.notEqual(await checkToggleIcon(panel, true), collapsedIcon)
     if (vertical) {
       assert(Math.abs(body.height - expanded.height) <= 1)
       const bar = panel.locator('.dgt-bar')

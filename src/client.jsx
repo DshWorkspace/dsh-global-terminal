@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Button, Modal, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconSettingsOutlineRegular,
-  IconFullscreenOutlineRegular, IconWindowOutlineRegular,
+  Button, Modal, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconPlusOutlineRegular,
+  IconSettingsOutlineRegular, IconFullscreenOutlineRegular, IconWindowOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { connect } from './connection.js'
 import { defaultKeys, matchKey, resolveKeys } from './keys.js'
@@ -260,9 +260,9 @@ function Panel({ useTheme, useCommands, useFixedCommands, useMobile, describe, s
   const toggleLabel = (open ? '收起终端' : '展开终端') + (tabs.length ? ' (' + tabs.length + ')' : '')
   const bar = <div className="dgt-bar">
     <Button size="sm" aria-expanded={open} onClick={toggle} disabled={!open && (!online || !settings)}
-      aria-label={toggleLabel} title={[toggleLabel, ...keyLabels('toggle')].join(' · ')}>
-      {open && compact ? <IconChevronDownOutlineRegular size={16} /> :
-        <><span aria-hidden="true">{open ? '⌄' : '⌃'}</span> 终端{tabs.length > 0 && ' (' + tabs.length + ')'}</>}
+      aria-label={toggleLabel} title={[toggleLabel, ...keyLabels('toggle')].join(' · ')}
+      icon={open ? <IconChevronDownOutlineRegular size={compact ? 16 : 14} /> : <IconChevronUpOutlineRegular size={14} />}>
+      {!(open && compact) && <>终端{tabs.length > 0 && ' (' + tabs.length + ')'}</>}
     </Button>
     {!vertical && tabList}
     {mobile ? <NewTerminalMenu choices={choices} disabled={!online || !settings} create={openTerminal} /> :
