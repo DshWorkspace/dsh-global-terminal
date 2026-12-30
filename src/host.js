@@ -72,7 +72,7 @@ export function apply(ctx, config) {
     tabs: [...terminals.values()].map(({ kind, cwd, activity, command, customTitle, terminal: { info } }) => {
       const directory = directoryName(cwd || info.cwd)
       return {
-        kind, id: info.id, state: info.state, exitCode: info.exitCode, cwd, activity,
+        kind, id: info.id, state: info.state, exitCode: info.exitCode, cols: info.cols, rows: info.rows, cwd, activity,
         title: customTitle || (info.state === 'running' && command) || directory,
         renameTitle: customTitle || directory,
       }

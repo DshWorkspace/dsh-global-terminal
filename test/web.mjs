@@ -201,6 +201,12 @@ async function checkSidebarResize() {
   const prompts = () => screen().locator(':scope > div').filter({ hasText: /^DgtLeft>/ })
   await prompts().filter({ hasText: /DgtRight/ }).waitFor()
   const initial = await prompts().textContent()
+  assert(initial.indexOf('DgtRight') >= 80, '右提示符应位于 xterm 初始的 80 列以外')
+  // 整屏 textContent 会拼接相邻行，必须逐行比对，才能发现右提示符换行或左移。
+  async function checkRestoredPrompt() {
+    await prompts().first().waitFor()
+    assert.deepEqual(await prompts().allTextContents(), [initial], '快照应在原列宽下恢复完整的一行提示符')
+  }
   const handle = await page.locator('[data-side="sidebar"]').boundingBox()
   const x = handle.x + handle.width / 2
   const y = handle.y + handle.height / 2
@@ -222,11 +228,21 @@ async function checkSidebarResize() {
   await page.waitForFunction(text => [...document.querySelector('[data-global-screen]').shadowRoot.querySelectorAll('.xterm-rows > div')]
     .some(row => row.textContent === text), initial)
   await reopen()
-  await output(/DgtLeft>\s+DgtRight/)
-  assert.equal(await prompts().count(), 1, '宿主恢复的屏幕也应只有一行提示符')
+  await checkRestoredPrompt()
+  await page.keyboard.press('Alt+2')
+  const second = page.locator('.dgt [role=tab]').nth(1)
+  await second.waitFor()
+  await focused()
+  await page.keyboard.press('Alt+ArrowLeft')
+  await checkRestoredPrompt()
+  await page.getByRole('button', { name: '关闭终端 2' }).click()
+  await second.waitFor({ state: 'detached' })
+  await page.reload()
+  await checkRestoredPrompt()
+  await page.locator('[data-global-screen] .xterm-screen').click()
   await command('exit')
   await status(a, '空闲')
-  console.log('连续拖动侧栏、延迟回执和终端快照通过')
+  console.log('连续拖动侧栏、延迟回执及收起、切换、刷新后恢复提示符列宽通过')
 }
 
 async function checkScroll() {

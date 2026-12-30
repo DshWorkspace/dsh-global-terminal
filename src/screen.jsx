@@ -62,7 +62,12 @@ export function Screen({ host, connection, tab, appearance, theme, mobile, symbo
     const node = document.createElement('div')
     node.className = 'screen'
     shadow.append(node)
-    const term = new Terminal({ scrollback: limits.scrollback, cursorBlink: true, disableStdin: true, minimumContrastRatio: 4.5 })
+    // 后台页可能暂停渲染。直接按已知尺寸创建视口，避免回放时仍用旧行数计算滚动范围
+    // 而停在历史开头（xterm.js #6319）。旧宿主省略尺寸，最终都以快照为准。
+    const term = new Terminal({
+      ...(tab.cols && { cols: tab.cols, rows: tab.rows }),
+      scrollback: limits.scrollback, cursorBlink: true, disableStdin: true, minimumContrastRatio: 4.5,
+    })
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(node)
@@ -143,11 +148,19 @@ export function Screen({ host, connection, tab, appearance, theme, mobile, symbo
       sizePending = true
       connection.input({ type: 'resize', cols, rows })
     }
+    // 同一尺寸下的输出仍由 xterm 批量解析。只有切换网格时才等待旧输出解析完毕。
+    let gridReady = Promise.resolve()
+    function write(data, callback) {
+      gridReady.then(() => {
+        if (live.current?.term === term) term.write(data, callback)
+      })
+    }
     function finishResize(data) {
       clearTimeout(redrawTimer)
       redrawTimer = undefined
-      term.write(data, () => {
-        if (live.current?.term !== term) return
+      const grid = gridReady
+      write(data, () => {
+        if (live.current?.term !== term || grid !== gridReady) return
         sizePending = false
         measure()
       })
@@ -158,7 +171,7 @@ export function Screen({ host, connection, tab, appearance, theme, mobile, symbo
     const detach = connection.follow(tab.id, frame => {
       if (frame.type === 'output') {
         if (redrawTimer !== undefined) return finishResize(frame.data)
-        return term.write(frame.data)
+        return write(frame.data)
       }
       if (frame.type === 'ack') {
         if (frame.sequence === pendingFocus) {
@@ -170,18 +183,20 @@ export function Screen({ host, connection, tab, appearance, theme, mobile, symbo
       const gainedControl = frame.writable && !writable
       writable = frame.writable
       term.options.disableStdin = !writable && !pendingFocus
-      // write 异步解析，resize 却立即生效。用同一个写队列按宿主顺序切换网格，
-      // 让旧输出和重连快照按各自的列宽解析，右侧提示符才不会溢到下一行。
+      // xterm 6.1 的 resize 会先解析已入队的写入。切换前排空旧输出，
+      // 切换后才提交快照和后续输出，避免用初始 80 列或上一个尺寸解析它们。
       sizePending = true
       clearTimeout(redrawTimer)
       redrawTimer = undefined
-      term.write('', () => {
+      gridReady = gridReady.then(async () => {
+        if (live.current?.term !== term) return
+        await new Promise(resolve => term.write('', resolve))
         if (live.current?.term !== term) return
         if (frame.type === 'snapshot') term.reset()
         term.resize(frame.info.cols, frame.info.rows)
       })
       // 快照始终只读。等取得控制权的 state 排在快照之后再量尺寸，避免重复提交。
-      if (frame.type === 'snapshot') term.write(frame.screen)
+      if (frame.type === 'snapshot') write(frame.screen)
       else if (gainedControl) finishResize('')
       else if (writable) {
         // state 只确认 PTY 尺寸。过早再次缩窄会让宿主把几次重绘按最后的列宽解析。
